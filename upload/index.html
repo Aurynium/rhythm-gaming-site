@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upload results photos</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 1rem system-ui, sans-serif; margin: 0 auto; padding: 1em; max-width: 36em; }
+  h1 { font-size: 1.4em; margin: .2em 0 .6em; }
+  input, button { font: inherit; }
+  .big {
+    display: block; box-sizing: border-box; width: 100%; padding: .9em; margin: .6em 0; border-radius: .5em;
+    border: 1px solid #8888; background: Canvas; color: CanvasText; font-weight: 600; text-align: center; cursor: pointer;
+  }
+  .go { background: #1565c0; border-color: #1565c0; color: #fff; }
+  .big:disabled { opacity: .5; cursor: default; }
+  #token { box-sizing: border-box; width: 100%; padding: .5em; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { display: flex; align-items: center; gap: .7em; padding: .35em 0; border-bottom: 1px solid #8884; }
+  li img { width: 3.5em; height: 3.5em; object-fit: cover; border-radius: .3em; flex: none; }
+  li span { overflow-wrap: anywhere; }
+  .done { color: #2e7d32; }
+  .failed { color: #c62828; }
+  #waiting { color: #888; }
+  details { margin-top: 1.5em; }
+  nav a { margin-right: 1em; }
+</style>
+</head>
+<body>
+<nav><a href="../">Song tables</a></nav>
+<h1>Upload results photos</h1>
+
+<section id="setup" hidden>
+  <p>Paste the GitHub token for the photo inbox (<code id="repo-name"></code>) once. This browser keeps it, so
+    you won't be asked again. It needs only <em>Contents: read and write</em> on that one repository.</p>
+  <input id="token" type="password" autocomplete="off" placeholder="github_pat_...">
+  <button id="save" class="big go" type="button">Save token</button>
+</section>
+
+<section id="main" hidden>
+  <p id="waiting"></p>
+  <label class="big">Choose photos<input id="pick" type="file" accept="image/*" multiple hidden></label>
+  <ul id="list"></ul>
+  <button id="send" class="big go" type="button" disabled>Upload</button>
+  <p>Photos wait in the inbox until you run <code>python shared/inbox.py</code> on your PC, which logs them
+    and updates the song tables.</p>
+  <details>
+    <summary>Settings</summary>
+    <p>Inbox: <code id="repo-name-2"></code></p>
+    <button id="forget" class="big" type="button">Forget the token</button>
+  </details>
+</section>
+
+<script>
+// The private GitHub repository photos are uploaded to; publish.py fills it in.
+const REPO = "Aurynium/rhythm-gaming-inbox";
+// Photos are shrunk to this many pixels on the long side before uploading, which is
+// still more than the PC reads them at, so uploads stay small and quick.
+const LONG_SIDE = 2560;
+const KEY = "rhythm-inbox-token";
+const $ = id => document.getElementById(id);
+let items = [];
+
+$("repo-name").textContent = $("repo-name-2").textContent = REPO;
+
+function show() {
+  const token = localStorage.getItem(KEY);
+  $("setup").hidden = !!token;
+  $("main").hidden = !token;
+  if (token) countWaiting();
+}
+
+$("save").onclick = () => {
+  const token = $("token").value.trim();
+  if (!token) return;
+  localStorage.setItem(KEY, token);
+  $("token").value = "";
+  show();
+};
+$("forget").onclick = () => {
+  localStorage.removeItem(KEY);
+  show();
+};
+
+// A call to GitHub's contents API for the inbox, such as "photos/x.jpg".
+function api(path, options = {}) {
+  return fetch(`https://api.github.com/repos/${REPO}/contents/${path}`, {
+    ...options,
+    headers: {
+      Authorization: `Bearer ${localStorage.getItem(KEY)}`,
+      Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28",
+    },
+  });
+}
+
+// Why a call failed, in words.
+function problem(response) {
+  if (response.status === 401) return "the token was refused; forget it in Settings and paste a new one";
+  if (response.status === 403 || response.status === 404) {
+    return `the token can't write to ${REPO}; give it Contents: read and write on that repository`;
+  }
+  return `GitHub said ${response.status}`;
+}
+
+async function countWaiting() {
+  try {
+    const response = await api("photos");
+    if (response.status === 404) return void ($("waiting").textContent = "No photos waiting for your PC.");
+    if (!response.ok) return void ($("waiting").textContent = `Can't see the inbox: ${problem(response)}.`);
+    const n = (await response.json()).filter(f => f.type === "file").length;
+    $("waiting").textContent = n ? `${n} photo${n === 1 ? "" : "s"} waiting for your PC.` : "No photos waiting for your PC.";
+  } catch {
+    $("waiting").textContent = "Offline: can't see the inbox.";
+  }
+}
+
+$("pick").onchange = () => {
+  for (const file of $("pick").files) {
+    const li = document.createElement("li");
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(file);
+    img.alt = "";
+    const status = document.createElement("span");
+    status.textContent = `${file.name}: ready`;
+    li.append(img, status);
+    $("list").append(li);
+    items.push({ file, status, state: "ready" });
+  }
+  $("pick").value = "";
+  $("send").disabled = !items.some(item => item.state !== "done");
+};
+
+// The photo as a JPEG at most LONG_SIDE pixels long, turned the right way up; the file as
+// it is if this browser can't open it.
+async function shrink(file) {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, LONG_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.9));
+    return { blob, extension: "jpg" };
+  } catch {
+    return { blob: file, extension: (file.name.split(".").pop() || "jpg").toLowerCase() };
+  }
+}
+
+function base64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+const pad = n => String(n).padStart(2, "0");
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Upload one photo as photos/<batch time>-<n>.jpg. GitHub turns down a second change to the
+// repository while one is still being saved, so that (and a server error) is tried again.
+async function upload(item, name) {
+  const { blob, extension } = await shrink(item.file);
+  const path = `photos/${name}.${extension}`;
+  const body = JSON.stringify({ message: `Add ${path}`, content: await base64(blob) });
+  for (let attempt = 1; ; attempt++) {
+    const response = await api(path, { method: "PUT", body });
+    if (response.ok) return;
+    if (attempt < 4 && (response.status === 409 || response.status >= 500)) {
+      await sleep(1000 * attempt);
+      continue;
+    }
+    throw new Error(problem(response));
+  }
+}
+
+// One at a time, in the order chosen, which is the order the PC logs them in.
+async function uploadAll() {
+  $("send").disabled = $("pick").disabled = true;
+  const now = new Date();
+  const batch = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-` +
+    `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  let n = 0;
+  for (const item of items) {
+    n++;
+    if (item.state === "done") continue;
+    item.status.textContent = `${item.file.name}: uploading...`;
+    item.status.className = "";
+    try {
+      await upload(item, `${batch}-${pad(n)}`);
+      item.state = "done";
+      item.status.textContent = `${item.file.name}: uploaded`;
+      item.status.className = "done";
+    } catch (error) {
+      item.state = "failed";
+      item.status.textContent = `${item.file.name}: not uploaded: ${error.message}`;
+      item.status.className = "failed";
+    }
+  }
+  const failed = items.filter(item => item.state === "failed").length;
+  $("send").textContent = failed ? `Try the ${failed} again` : "Upload";
+  $("send").disabled = !failed;
+  $("pick").disabled = false;
+  await countWaiting();
+}
+$("send").onclick = uploadAll;
+
+show();
+</script>
+</body>
+</html>
