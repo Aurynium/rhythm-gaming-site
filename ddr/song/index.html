@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DDR song</title>
+<style>
+  :root { color-scheme: light dark; }
+  /* Text grows a little on big screens, as on the song table; every size below is relative to it. */
+  html { font-size: clamp(14px, 0.25vw + 10px, 17px); }
+  body { font: 1rem system-ui, sans-serif; margin: 0 auto; padding: 1em; max-width: 46em; box-sizing: border-box; }
+  a { color: inherit; text-underline-offset: .15em; }
+  #back { display: inline-block; margin-bottom: .8em; }
+  h1 { margin: 0; font-size: 1.8em; overflow-wrap: anywhere; }
+  #artist { margin: .2em 0 1em; font-size: 1.15em; opacity: .85; overflow-wrap: anywhere; }
+  #facts { display: grid; grid-template-columns: max-content 1fr; gap: .3em 1.2em; margin: 0 0 1.5em; }
+  #facts dt { opacity: .7; }
+  #facts dd { margin: 0; }
+  h2 { margin: 0 0 .5em; padding-bottom: .2em; border-bottom: .25em solid var(--era, #8886); }
+  .CLASSIC { --era: #5b8fd6; } .WHITE { --era: #a9adbd; } .GOLD { --era: #d1a12a; }
+  /* The chart picker looks like the Flare Skill panel's: style tabs, then each difficulty in its colour. */
+  .row { display: flex; flex-wrap: wrap; gap: .3em; margin-bottom: .4em; }
+  .row button { font: inherit; padding: .3em .8em; border: 1px solid #8888; border-radius: .3em;
+    background: Canvas; color: CanvasText; cursor: pointer; }
+  .row button:disabled { opacity: .35; cursor: default; }
+  #styles button[aria-pressed="true"] { background: CanvasText; color: Canvas; }
+  #difficulties button { color: var(--diff); border-color: var(--diff); }
+  #difficulties button[aria-pressed="true"] { background: var(--diff); color: #fff; }
+  #difficulties .level { font-weight: bold; margin-left: .3em; }
+  .BEGINNER { --diff: #2aa3d0; } .BASIC { --diff: #b88f00; } .DIFFICULT { --diff: #d2382f; }
+  .EXPERT { --diff: #2e9b46; } .CHALLENGE { --diff: #a046c4; }
+  #chart { margin-top: .8em; }
+  #chart .head { display: flex; align-items: baseline; gap: .6em; flex-wrap: wrap; }
+  #chart .head strong { font-size: 2.2em; color: var(--diff); }
+  #chart .head span { font-size: 1.3em; font-weight: bold; color: var(--diff); }
+  .best { display: flex; flex-wrap: wrap; gap: .4em 1.6em; margin: .6em 0; }
+  .best div { display: flex; flex-direction: column; }
+  .best small { opacity: .7; }
+  .best b { font-size: 1.3em; font-variant-numeric: tabular-nums; }
+  table { border-collapse: collapse; margin: .6em 0; }
+  th, td { text-align: left; padding: .25em .8em .25em 0; border-bottom: 1px solid #8884; }
+  .n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.now td { font-weight: bold; }
+  .note { opacity: .7; }
+  #missing { margin-top: 2em; }
+</style>
+</head>
+<body>
+<a id="back" href="../">&larr; DDR songs</a>
+<main id="song" hidden>
+  <h1 id="title"></h1>
+  <p id="artist"></p>
+  <dl id="facts"></dl>
+  <section id="charts">
+    <h2>Charts</h2>
+    <div id="styles" class="row" role="group" aria-label="Style"></div>
+    <div id="difficulties" class="row" role="group" aria-label="Difficulty"></div>
+    <div id="chart"></div>
+  </section>
+</main>
+<p id="missing" hidden>There is no song with this address. It may have left the song list.</p>
+<script>
+const STYLES = { Single: "SP", Double: "DP" };
+const DIFFICULTIES = ["BEGINNER", "BASIC", "DIFFICULT", "EXPERT", "CHALLENGE"];
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}, ...children) => {
+  const element = Object.assign(document.createElement(tag), props);
+  element.append(...children);
+  return element;
+};
+const number = text => (text === "" || text == null ? "" : Number(text).toLocaleString("en-US"));
+
+// The song's data file calls showSong with what its page shows (see songpage.py).
+window.showSong = song => {
+  document.title = `${song.title} - DDR`;
+  $("title").textContent = song.title;
+  $("artist").textContent = song.artist;
+  if (song.era) document.body.classList.add(song.era);
+  const facts = [
+    ["Game introduced", song.game], ["Era", song.era], ["BPM", song.bpm],
+    ["In your StepMania library", song.have ? "Yes" : "No"],
+    ...song.needs.map(([kind, detail]) => ["Unlock", detail ? `${kind}: ${detail}` : kind]),
+  ];
+  for (const [name, value] of facts.filter(([, value]) => value)) $("facts").append(make("dt", {}, name), make("dd", {}, value));
+  $("song").hidden = false;
+
+  const chartOf = (style, difficulty) => song.charts.find(c => c.style === style && c.difficulty === difficulty);
+  // Open on the chart the address names ("#Single-EXPERT" or "#SP-EXPERT"), else your best
+  // played one, else SINGLE's EXPERT, else the first.
+  const named = () => {
+    const [style, difficulty] = decodeURIComponent(location.hash.slice(1)).split("-");
+    return chartOf(Object.keys(STYLES).find(s => s === style || STYLES[s] === style), difficulty);
+  };
+  const best = [...song.charts].filter(c => c.best).sort((a, b) => (b.best.skill || 0) - (a.best.skill || 0))[0];
+  let picked = named() || best || chartOf("Single", "EXPERT") || song.charts[0];
+  addEventListener("hashchange", () => {
+    if (named() && named() !== picked) {
+      picked = named();
+      draw();
+    }
+  });
+
+  function draw() {
+    $("styles").replaceChildren(...Object.keys(STYLES).map(name => make("button", {
+      type: "button", textContent: name.toUpperCase(), disabled: !song.charts.some(c => c.style === name),
+      onclick: () => pick(chartOf(name, picked.difficulty) || song.charts.find(c => c.style === name)),
+    })));
+    $("styles").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.textContent === picked?.style.toUpperCase()));
+    $("difficulties").replaceChildren(...DIFFICULTIES.map(name => {
+      const chart = chartOf(picked?.style, name);
+      const button = make("button", { type: "button", className: name, disabled: !chart, onclick: () => pick(chart) },
+                          name, make("span", { className: "level", textContent: chart?.level || "" }));
+      button.setAttribute("aria-pressed", chart === picked);
+      return button;
+    }));
+    $("chart").replaceChildren(...(picked ? chartView(picked) : [make("p", { className: "note" }, "No charts are known for this song.")]));
+    $("chart").className = picked?.difficulty || "";
+  }
+  function pick(chart) {
+    picked = chart;
+    history.replaceState(null, "", `${location.search}#${chart.style}-${chart.difficulty}`);
+    draw();
+  }
+
+  // A chart: its level, your best and plays, where it stands in your era, and what each flare gauge earns.
+  function chartView(chart) {
+    const parts = [make("div", { className: "head" },
+      make("span", {}, `${chart.style.toUpperCase()} ${chart.difficulty}`),
+      make("strong", {}, chart.level ? `Lv.${chart.level}` : "Lv.?"))];
+    const best = chart.best;
+    if (best) {
+      const stat = (name, value) => make("div", {}, make("small", {}, name), make("b", {}, value || "–"));
+      parts.push(make("div", { className: "best" }, stat("Best score", number(best.score)), stat("Rank", best.rank),
+        stat("Flare", best.flare), stat("Flare skill", number(best.skill)), stat("Plays logged", String(chart.plays))));
+    } else {
+      parts.push(make("p", { className: "note" }, "Not played yet."));
+    }
+    if (chart.place) {
+      parts.push(make("p", {}, chart.counts
+        ? `Counts toward your ${song.era} total: #${chart.place} of your ${song.top} best ${chart.style.toUpperCase()} charts there.`
+        : `Not in your ${song.top} best ${song.era} ${chart.style.toUpperCase()} charts yet (#${chart.place}).`));
+    }
+    if (chart.gauges.length) {
+      const now = best?.flare;
+      const rows = chart.gauges.map(([gauge, earns, adds]) => make("tr", { className: gauge === now ? "now" : "" },
+        make("td", {}, gauge === "0" ? "No flare" : gauge), make("td", { className: "n" }, number(earns)),
+        make("td", { className: "n" }, adds ? `+${number(adds)}` : "–")));
+      parts.push(make("h3", {}, "Flare skill"), make("table", {},
+        make("tr", {}, make("th", {}, "Flare"), make("th", { className: "n" }, "Earns"),
+             make("th", { className: "n" }, `Adds to your ${song.era} total`)), ...rows));
+    }
+    parts.push(make("p", { className: "note" }, "Step counts and a chart viewer will come from the simfiles."));
+    return parts;
+  }
+  draw();
+};
+
+const id = new URLSearchParams(location.search).get("id") || "";
+if (/^[0-9a-f]{8}$/.test(id)) {
+  document.head.append(make("script", { src: `data/${id}.js`, onerror: () => { $("missing").hidden = false; } }));
+} else {
+  $("missing").hidden = false;
+}
+</script>
+</body>
+</html>
