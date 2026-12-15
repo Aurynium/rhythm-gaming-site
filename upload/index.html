@@ -40,7 +40,7 @@
   .problems { padding-left: 1.2em; list-style: disc; margin: .4em 0; }
   .quiet { color: #888; }
   details.settings { margin-top: 1.5em; }
-  nav { display: flex; gap: 1.2em; margin-bottom: .4em; }
+  nav { display: flex; flex-wrap: wrap; gap: .3em 1.2em; margin-bottom: .4em; }
   nav a.here { font-weight: 700; text-decoration: none; color: inherit; }
   /* The photo fills the width; a tap shows it larger, to scroll around the small print. */
   .photo-box { overflow: auto; max-height: 75vh; border-radius: .4em; background: #8883; }
@@ -61,10 +61,25 @@
     font-size: 1rem; color: CanvasText; background: Canvas; border: 1px solid #8888; border-radius: .3em;
   }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .8em; }
+  /* On a wide screen the photo stays in view on the left, whole, while you correct it on the
+     right; a click zooms in where you clicked. 7em is what the heading above takes. */
+  @media (min-width: 62em) and (orientation: landscape) {
+    body:has(#fix-one:not([hidden])) { max-width: 100em; }
+    #fix-one:not([hidden]) {
+      display: grid; grid-template-columns: minmax(0, 1fr) 32em; grid-template-rows: auto 1fr;
+      grid-template-areas: "photo head" "photo form"; column-gap: 2em; align-items: start;
+    }
+    #fix-head { grid-area: head; }
+    #fix-form { grid-area: form; }
+    #fix-photo { grid-area: photo; position: sticky; top: 1em; justify-self: start; max-height: calc(100vh - 7em); }
+    #fix-photo:not(.zoom) img { width: auto; max-width: 100%; max-height: calc(100vh - 7em); }
+    #fix-photo.zoom { justify-self: stretch; height: calc(100vh - 7em); }
+  }
 </style>
 </head>
 <body>
-<nav><a href="../">Song tables</a><a id="to-upload" href="#">Upload</a><a id="to-fix" href="#fix">Fix photos</a></nav>
+<!-- publish.py puts a link to each game's song table in place of Song tables. -->
+<nav><a href="../ddr/">DDR songs</a><a id="to-upload" href="#">Upload</a><a id="to-fix" href="#fix">Fix photos</a></nav>
 <h1 id="heading">Upload results photos</h1>
 
 <!-- A login form, so the phone offers to keep the token in its passwords and fills it in
@@ -105,17 +120,21 @@
 </section>
 
 <section id="fix-one" hidden>
-  <p><a href="#fix">All photos to fix</a> <span id="fix-place" class="quiet"></span></p>
-  <h2 id="fix-name"></h2>
-  <p id="fix-about" class="quiet"></p>
+  <div id="fix-head">
+    <p><a href="#fix">All photos to fix</a> <span id="fix-place" class="quiet"></span></p>
+    <h2 id="fix-name"></h2>
+    <p id="fix-about" class="quiet"></p>
+  </div>
   <div id="fix-photo" class="photo-box"><img alt="The photo"></div>
-  <ul id="fix-problems" class="problems"></ul>
-  <p id="fix-saved" class="done" hidden></p>
-  <fieldset class="choices" id="fix-games"><legend>Whose results, and which game?</legend></fieldset>
-  <p id="fix-hint" class="quiet"></p>
-  <div id="fix-reading" class="reading"></div>
-  <button id="fix-save" class="big go" type="button">Save</button>
-  <button id="fix-later" class="big" type="button">Leave it for now</button>
+  <div id="fix-form">
+    <ul id="fix-problems" class="problems"></ul>
+    <p id="fix-saved" class="done" hidden></p>
+    <fieldset class="choices" id="fix-games"><legend>Whose results, and which game?</legend></fieldset>
+    <p id="fix-hint" class="quiet"></p>
+    <div id="fix-reading" class="reading"></div>
+    <button id="fix-save" class="big go" type="button">Save</button>
+    <button id="fix-later" class="big" type="button">Leave it for now</button>
+  </div>
 </section>
 
 <script>
@@ -690,7 +709,17 @@ function showGame(photo, answer) {
   }
 }
 
-$("fix-photo").onclick = () => $("fix-photo").classList.toggle("zoom");
+// Zoom in or out, keeping the point clicked under the pointer.
+$("fix-photo").onclick = event => {
+  const box = $("fix-photo");
+  const img = box.querySelector("img");
+  const was = img.getBoundingClientRect();
+  const x = (event.clientX - was.left) / was.width, y = (event.clientY - was.top) / was.height;
+  if (!box.classList.toggle("zoom")) return;
+  const at = box.getBoundingClientRect();
+  box.scrollLeft = x * img.offsetWidth - (event.clientX - at.left);
+  box.scrollTop = y * img.offsetHeight - (event.clientY - at.top);
+};
 $("fix-again").onclick = () => loadFixes(true).then(renderList, () => {});
 
 // The next photo after index with no answer, going round to the start; null if there is none.
