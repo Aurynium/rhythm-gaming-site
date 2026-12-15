@@ -61,6 +61,9 @@
     font-size: 1rem; color: CanvasText; background: Canvas; border: 1px solid #8888; border-radius: .3em;
   }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .8em; }
+  .dont-count { display: flex; align-items: center; gap: .5em; padding: .3em 0; cursor: pointer; }
+  .dont-count input { width: 1.2em; height: 1.2em; margin: 0; }
+  fieldset.not-counted > :not(legend, .dont-count) { opacity: .4; }
   /* On a wide screen the photo stays in view on the left, whole, while you correct it on the
      right; a click zooms in where you clicked. 7em is what the heading above takes. */
   @media (min-width: 62em) and (orientation: landscape) {
@@ -425,6 +428,8 @@ async function restore() {
 // you decide for one is saved as answers/<its id>.json, which the PC applies on its next run.
 
 const NOT_COUNTED = "";
+// Set on a stage or track of a reading to leave that one play out of the log (photolog.DONT_COUNT).
+const DONT_COUNT = "don't count";
 let fix = null;          // fix/list.json: { made, games: {game: {folder, player, choices, titles}}, photos }
 let answers = new Map(); // id -> { sha, answer: { game, reading } } for answers waiting for the PC
 let loading = null;
@@ -550,7 +555,7 @@ function renderList() {
 // values together, and each player's values under their name, the other player's folded away.
 function readingForm(reading, photo, game) {
   const form = document.createElement("div");
-  const fields = [];
+  const fields = [], skips = [];
   const choices = game.choices || {};
   const label = key => key.charAt(0).toUpperCase() + key.slice(1);
 
@@ -599,8 +604,17 @@ function readingForm(reading, photo, game) {
         const set = document.createElement("fieldset");
         const legend = document.createElement("legend");
         legend.textContent = `${kind} ${i + 1}`;
-        set.append(legend);
+        // Leaves this play out of the log, and logs the photo's others (see DONT_COUNT in photolog.py).
+        const skip = Object.assign(document.createElement("input"), { type: "checkbox", checked: !!stage[DONT_COUNT] });
+        const skipLabel = document.createElement("label");
+        skipLabel.className = "dont-count";
+        skipLabel.append(skip, "Don't count this play");
+        skip.onchange = () => set.classList.toggle("not-counted", skip.checked);
+        set.classList.toggle("not-counted", skip.checked);
+        skips.push({ at: [key, i], input: skip });
+        set.append(legend, skipLabel);
         for (const [part, inner] of Object.entries(stage)) {
+          if (part === DONT_COUNT) continue;
           if (inner !== null && typeof inner === "object") {
             const details = document.createElement("details");
             const summary = document.createElement("summary");
@@ -628,6 +642,10 @@ function readingForm(reading, photo, game) {
     for (const { at, input } of fields) {
       const last = at[at.length - 1];
       at.slice(0, -1).reduce((into, step) => into[step], copy)[last] = input.value.trim();
+    }
+    for (const { at: [key, i], input } of skips) {
+      if (input.checked) copy[key][i][DONT_COUNT] = true;
+      else delete copy[key][i][DONT_COUNT];
     }
     return copy;
   };
@@ -702,7 +720,8 @@ function showGame(photo, answer) {
     hint.textContent = "Not read yet: your PC reads it on its next run (a maimai photo once its song list is saved).";
     $("fix-save").disabled = true;
   } else {
-    hint.textContent = "Correct what was misread, then save: your PC checks it again on its next run.";
+    hint.textContent = "Correct what was misread, or tick Don't count this play on a play not to log (a song " +
+      "since removed from the game, say), then save: your PC checks it again on its next run.";
     const reading = answer?.game === photo.game && answer.reading ? answer.reading : photo.reading;
     current.form = readingForm(reading, photo, fix.games[photo.game] || {});
     holder.append(current.form);
