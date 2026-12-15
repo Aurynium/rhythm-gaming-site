@@ -19,7 +19,8 @@
     border: 1px solid #8888; background: Canvas; color: CanvasText; font-weight: 600; text-align: center; cursor: pointer;
   }
   .go { background: #1565c0; border-color: #1565c0; color: #fff; }
-  .big:disabled { opacity: .5; cursor: default; }
+  .big:disabled, .big.off { opacity: .5; cursor: default; }
+  .big.off { pointer-events: none; }
   /* Upload stays in view below a long list of photos, and shows how far it has got. */
   #send { position: sticky; bottom: .6em; box-shadow: 0 0 0 .6em Canvas; }
   #send:disabled { opacity: 1; background: #6f9fd8; border-color: #6f9fd8; }
@@ -27,8 +28,9 @@
   #setup input { display: block; box-sizing: border-box; width: 100%; padding: .5em; margin-top: .2em; }
   ul { list-style: none; padding: 0; margin: 0; }
   li { display: flex; align-items: center; gap: .7em; padding: .35em 0; border-bottom: 1px solid #8884; }
-  li img { width: 3.5em; height: 3.5em; object-fit: cover; border-radius: .3em; flex: none; }
-  li span { overflow-wrap: anywhere; }
+  li img { width: 3.5em; height: 3.5em; object-fit: cover; border-radius: .3em; flex: none; background: #8883; }
+  li span { overflow-wrap: anywhere; flex: auto; }
+  li .remove { flex: none; font-size: 1.2em; padding: .2em .5em; border: 0; background: none; color: inherit; cursor: pointer; }
   .done { color: #2e7d32; }
   .failed { color: #c62828; }
   #waiting { color: #888; }
@@ -56,11 +58,13 @@
 
 <section id="main" hidden>
   <p id="waiting"></p>
-  <label class="big">Choose photos<input id="pick" type="file" accept="image/*" multiple hidden></label>
+  <label id="choose" class="big">Choose photos<input id="pick" type="file" accept="image/*" multiple hidden></label>
   <ul id="list"></ul>
   <button id="send" class="big go" type="button" disabled>Upload</button>
-  <p>Photos wait in the inbox until you run <code>python shared/inbox.py</code> on your PC, which logs them
-    and updates the song tables.</p>
+  <p>Each photo is copied into this app as soon as you choose it, so one that isn't uploaded yet (the app
+    was closed, or the connection dropped) is still here next time: tap Upload again. Photos then wait in
+    the inbox until you run <code>python shared/inbox.py</code> on your PC, which logs them and updates the
+    song tables.</p>
   <details>
     <summary>Settings</summary>
     <p>Inbox: <code id="repo-name-2"></code></p>
@@ -74,9 +78,13 @@ const REPO = "Aurynium/rhythm-gaming-inbox";
 // Photos are shrunk to this many pixels on the long side before uploading: the size the PC
 // reads them at (LONG_SIDE in photoreader.py), so uploads are no bigger than they need to be.
 const LONG_SIDE = 2048;
+const THUMB_SIDE = 160;
 const KEY = "rhythm-inbox-token";
 const $ = id => document.getElementById(id);
+// The photos on the list: { name, label, extension, state, status (its text) }, where state
+// is "ready", "uploading", "done", "failed" (to try again) or "unreadable".
 let items = [];
+let busy = false;
 
 $("repo-name").textContent = $("repo-name-2").textContent = REPO;
 if (location.search) history.replaceState(null, "", location.pathname);  // left by saving the token
@@ -128,39 +136,146 @@ async function countWaiting() {
   }
 }
 
-$("pick").onchange = () => {
-  for (const file of $("pick").files) {
-    const li = document.createElement("li");
-    const img = document.createElement("img");
-    img.src = URL.createObjectURL(file);
-    img.alt = "";
-    const status = document.createElement("span");
-    status.textContent = `${file.name}: ready`;
-    li.append(img, status);
-    $("list").append(li);
-    items.push({ file, status, state: "ready" });
-  }
-  $("pick").value = "";
-  $("send").disabled = !items.some(item => item.state !== "done");
-  if (!$("send").disabled) $("send").textContent = "Upload";
-};
+// The photos chosen and not uploaded yet, kept in this app's own storage: the phone lets a page
+// read a chosen photo only for a while, so a long upload can't wait to read each one in turn.
+// "waiting" has each photo's name, label, extension and thumbnail; "jpegs" its picture.
+let database;
+function openDatabase() {
+  database ??= new Promise((resolve, reject) => {
+    const open = indexedDB.open("rhythm-upload", 1);
+    open.onupgradeneeded = () => {
+      open.result.createObjectStore("waiting", { keyPath: "name" });
+      open.result.createObjectStore("jpegs", { keyPath: "name" });
+    };
+    open.onsuccess = () => resolve(open.result);
+    open.onerror = () => reject(open.error);
+  });
+  return database;
+}
 
-// The photo as a JPEG at most LONG_SIDE pixels long, turned the right way up; the file as
-// it is if this browser can't open it.
-async function shrink(file) {
+// Run use(store) in one transaction over both stores; resolves, once it is saved, with the
+// result of the request use returns (if any).
+async function saved(mode, use) {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(["waiting", "jpegs"], mode);
+    const request = use(name => transaction.objectStore(name));
+    transaction.oncomplete = () => resolve(request && request.result);
+    transaction.onerror = transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+const forget = name => saved("readwrite", store => {
+  store("waiting").delete(name);
+  store("jpegs").delete(name);
+});
+
+const pad = (n, width = 2) => String(n).padStart(width, "0");
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const stamp = now => `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-` +
+  `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+
+// The bitmap drawn at most side pixels long, as JPEG bytes.
+async function draw(bitmap, side, quality) {
+  const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+  canvas.width = canvas.height = 0;  // lets go of its memory now: a phone allows little for canvases
+  if (!blob) throw new Error("it couldn't be made into a JPEG");
+  return blob.arrayBuffer();
+}
+
+// The photo as a JPEG at most LONG_SIDE pixels long, turned the right way up, and a thumbnail;
+// the file as it is (with no thumbnail) if this browser can't open it as a picture.
+async function prepare(file) {
+  let bitmap;
   try {
-    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const scale = Math.min(1, LONG_SIDE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", 0.9));
-    return { blob, extension: "jpg" };
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
-    return { blob: file, extension: (file.name.split(".").pop() || "jpg").toLowerCase() };
+    return { jpeg: await file.arrayBuffer(), extension: (file.name.split(".").pop() || "jpg").toLowerCase(), thumb: null };
+  }
+  try {
+    return { jpeg: await draw(bitmap, LONG_SIDE, 0.9), extension: "jpg", thumb: await draw(bitmap, THUMB_SIDE, 0.7) };
+  } finally {
+    bitmap.close();
   }
 }
+
+function setStatus(item, text, className = "") {
+  item.status.textContent = `${item.label}: ${text}`;
+  item.status.className = className;
+}
+
+// A row on the list for a photo, with a button to take it off.
+function addRow(item, thumb) {
+  const li = document.createElement("li");
+  const img = document.createElement("img");
+  img.alt = "";
+  if (thumb) img.src = URL.createObjectURL(new Blob([thumb], { type: "image/jpeg" }));
+  item.status = document.createElement("span");
+  const remove = document.createElement("button");
+  remove.className = "remove";
+  remove.type = "button";
+  remove.textContent = "✕";
+  remove.setAttribute("aria-label", `Take ${item.label} off the list`);
+  remove.onclick = async () => {
+    if (busy && item.state === "uploading") return;
+    li.remove();
+    items = items.filter(other => other !== item);
+    if (item.state !== "unreadable") await forget(item.name).catch(() => {});
+    refresh();
+  };
+  li.append(img, item.status, remove);
+  $("list").append(li);
+  item.row = li;
+  items.push(item);
+  return item;
+}
+
+// The Upload button: what it would do, or text saying how far something has got.
+function refresh(text) {
+  const left = items.filter(item => item.state === "ready" || item.state === "failed").length;
+  const unreadable = items.filter(item => item.state === "unreadable").length;
+  $("send").disabled = busy || !left;
+  $("send").textContent = text || (left ? `Upload ${left} photo${left === 1 ? "" : "s"}` : "Upload") +
+    (unreadable ? ` (${unreadable} couldn't be read: choose ${unreadable === 1 ? "it" : "them"} again)` : "");
+  $("pick").disabled = busy;
+  $("choose").classList.toggle("off", busy);
+}
+
+// Each photo chosen is copied into storage straight away, named by when it was chosen and its
+// place in the batch: names keep the order chosen, which is the order the PC logs them in.
+$("pick").onchange = async () => {
+  const files = [...$("pick").files];
+  if (!files.length) return;
+  busy = true;
+  navigator.storage?.persist?.().catch(() => {});
+  const batch = stamp(new Date());
+  for (const [i, file] of files.entries()) {
+    refresh(`Getting photos ready: ${i + 1} of ${files.length}`);
+    const item = { name: `${batch}-${pad(i + 1, 3)}`, label: file.name, state: "ready" };
+    try {
+      const { jpeg, extension, thumb } = await prepare(file);
+      item.extension = extension;
+      await saved("readwrite", store => {
+        store("jpegs").put({ name: item.name, jpeg });
+        store("waiting").put({ name: item.name, label: item.label, extension, thumb });
+      });
+      addRow(item, thumb);
+      setStatus(item, "ready");
+    } catch (error) {
+      item.state = "unreadable";
+      addRow(item, null);
+      setStatus(item, `couldn't be read (${error.message}); choose it again`, "failed");
+    }
+  }
+  $("pick").value = "";  // only now: the phone may let go of the photos once it is cleared
+  busy = false;
+  refresh();
+};
 
 function base64(blob) {
   return new Promise((resolve, reject) => {
@@ -171,24 +286,25 @@ function base64(blob) {
   });
 }
 
-const pad = (n, width = 2) => String(n).padStart(width, "0");
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-// Upload one photo as photos/<batch time>-<n>.jpg. GitHub turns down a second change to the
-// repository while one is still being saved, so that (and a server error) is tried again.
-async function upload(item, name) {
-  const { blob, extension } = await shrink(item.file);
-  const path = `photos/${name}.${extension}`;
-  const body = JSON.stringify({ message: `Add ${path}`, content: await base64(blob) });
+// Upload one photo as photos/<name>.<extension>, then take it out of storage. GitHub turns
+// down a second change to the repository while one is still being saved, so that (and a
+// server error) is tried again. A photo already there was uploaded by an earlier try whose
+// answer never arrived.
+async function upload(item) {
+  const record = await saved("readonly", store => store("jpegs").get(item.name));
+  if (!record) throw new Error("its copy in this app is gone; choose it again");
+  const path = `photos/${item.name}.${item.extension}`;
+  const body = JSON.stringify({ message: `Add ${path}`, content: await base64(new Blob([record.jpeg])) });
   for (let attempt = 1; ; attempt++) {
     const response = await api(path, { method: "PUT", body });
-    if (response.ok) return;
+    if (response.ok || (response.status === 422 && (await response.text()).includes('"sha"'))) break;
     if (attempt < 4 && (response.status === 409 || response.status >= 500)) {
       await sleep(1000 * attempt);
       continue;
     }
     throw new Error(problem(response));
   }
+  await forget(item.name);
 }
 
 // Keeps the screen on while uploading, where the browser allows it: a locked phone pauses the page.
@@ -200,43 +316,47 @@ async function stayAwake() {
   }
 }
 
-// One at a time, in the order chosen, which is the order the PC logs them in.
+// One at a time, in the order chosen.
 async function uploadAll() {
-  $("send").disabled = $("pick").disabled = true;
+  busy = true;
   const awake = await stayAwake();
-  const todo = items.filter(item => item.state !== "done").length;
-  let tried = 0;
-  const now = new Date();
-  const batch = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-` +
-    `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-  let n = 0;
-  for (const item of items) {
-    n++;
-    if (item.state === "done") continue;
-    $("send").textContent = `Uploading ${++tried} of ${todo}...`;
-    item.status.textContent = `${item.file.name}: uploading...`;
-    item.status.className = "";
+  const todo = items.filter(item => item.state === "ready" || item.state === "failed");
+  for (const [i, item] of todo.entries()) {
+    refresh(`Uploading ${i + 1} of ${todo.length}...`);
+    item.state = "uploading";
+    setStatus(item, "uploading...");
     try {
-      await upload(item, `${batch}-${pad(n, 3)}`);
+      await upload(item);
       item.state = "done";
-      item.status.textContent = `${item.file.name}: uploaded`;
-      item.status.className = "done";
+      setStatus(item, "uploaded", "done");
     } catch (error) {
       item.state = "failed";
-      item.status.textContent = `${item.file.name}: not uploaded: ${error.message}`;
-      item.status.className = "failed";
+      setStatus(item, `not uploaded: ${error.message}`, "failed");
     }
   }
   if (awake) awake.release();
-  const failed = items.filter(item => item.state === "failed").length;
-  $("send").textContent = failed ? `Try the ${failed} again` : `All ${todo} uploaded`;
-  $("send").disabled = !failed;
-  $("pick").disabled = false;
+  busy = false;
+  const failed = todo.filter(item => item.state === "failed").length;
+  refresh(failed ? `Try the ${failed} again` : `All ${todo.length} uploaded`);
   await countWaiting();
 }
 $("send").onclick = uploadAll;
 
+// Photos chosen before and not uploaded yet.
+async function restore() {
+  try {
+    for (const record of await saved("readonly", store => store("waiting").getAll())) {
+      setStatus(addRow({ name: record.name, label: record.label, extension: record.extension, state: "ready" }, record.thumb),
+                "not uploaded yet");
+    }
+  } catch {
+    // No storage: photos are kept only while the page is open.
+  }
+  refresh();
+}
+
 show();
+restore();
 </script>
 </body>
 </html>
