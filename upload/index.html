@@ -13,7 +13,8 @@
   :root { color-scheme: light dark; }
   body { font: 1rem system-ui, sans-serif; margin: 0 auto; padding: 1em; max-width: 36em; }
   h1 { font-size: 1.4em; margin: .2em 0 .6em; }
-  input, button { font: inherit; }
+  h2 { font-size: 1.1em; margin: .6em 0 .2em; overflow-wrap: anywhere; }
+  input, button, select { font: inherit; }
   .big {
     display: block; box-sizing: border-box; width: 100%; padding: .9em; margin: .6em 0; border-radius: .5em;
     border: 1px solid #8888; background: Canvas; color: CanvasText; font-weight: 600; text-align: center; cursor: pointer;
@@ -22,25 +23,49 @@
   .big:disabled, .big.off { opacity: .5; cursor: default; }
   .big.off { pointer-events: none; }
   /* Upload stays in view below a long list of photos, and shows how far it has got. */
-  #send { position: sticky; bottom: .6em; box-shadow: 0 0 0 .6em Canvas; }
+  #send, #fix-save { position: sticky; bottom: .6em; box-shadow: 0 0 0 .6em Canvas; }
   #send:disabled { opacity: 1; background: #6f9fd8; border-color: #6f9fd8; }
   #setup label { display: block; margin: .6em 0; }
   #setup input { display: block; box-sizing: border-box; width: 100%; padding: .5em; margin-top: .2em; }
   ul { list-style: none; padding: 0; margin: 0; }
-  li { display: flex; align-items: center; gap: .7em; padding: .35em 0; border-bottom: 1px solid #8884; }
-  li img { width: 3.5em; height: 3.5em; object-fit: cover; border-radius: .3em; flex: none; background: #8883; }
-  li span { overflow-wrap: anywhere; flex: auto; }
-  li .remove { flex: none; font-size: 1.2em; padding: .2em .5em; border: 0; background: none; color: inherit; cursor: pointer; }
+  .photos li { display: flex; align-items: center; gap: .7em; padding: .35em 0; border-bottom: 1px solid #8884; }
+  .photos img { width: 3.5em; height: 3.5em; object-fit: cover; border-radius: .3em; flex: none; background: #8883; }
+  .photos span { overflow-wrap: anywhere; flex: auto; }
+  .photos .remove { flex: none; font-size: 1.2em; padding: .2em .5em; border: 0; background: none; color: inherit; cursor: pointer; }
+  #fix-list a { display: flex; align-items: center; gap: .7em; flex: auto; color: inherit; text-decoration: none; min-width: 0; }
+  #fix-list span { min-width: 0; }
+  #fix-list small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: #888; }
   .done { color: #2e7d32; }
-  .failed { color: #c62828; }
-  #waiting { color: #888; }
-  details { margin-top: 1.5em; }
-  nav a { margin-right: 1em; }
+  .failed, .problems { color: #c62828; }
+  .problems { padding-left: 1.2em; list-style: disc; margin: .4em 0; }
+  .quiet { color: #888; }
+  details.settings { margin-top: 1.5em; }
+  nav { display: flex; gap: 1.2em; margin-bottom: .4em; }
+  nav a.here { font-weight: 700; text-decoration: none; color: inherit; }
+  /* The photo fills the width; a tap shows it larger, to scroll around the small print. */
+  .photo-box { overflow: auto; max-height: 75vh; border-radius: .4em; background: #8883; }
+  .photo-box img { display: block; width: 100%; cursor: zoom-in; }
+  .photo-box.zoom img { width: 260%; max-width: none; cursor: zoom-out; }
+  .choices { display: flex; gap: .5em; border: 0; padding: 0; margin: .8em 0; flex-wrap: wrap; }
+  .choices legend { font-weight: 600; margin-bottom: .4em; }
+  .choices label { flex: 1; text-align: center; padding: .7em .3em; border: 1px solid #8888; border-radius: .5em; cursor: pointer; }
+  .choices label:has(input:checked) { background: #1565c0; border-color: #1565c0; color: #fff; }
+  .choices input { position: absolute; opacity: 0; pointer-events: none; }
+  .reading fieldset { border: 1px solid #8886; border-radius: .5em; margin: .8em 0; padding: .3em .8em .6em; }
+  .reading legend { font-weight: 600; }
+  .reading details { margin: .5em 0; }
+  .reading summary { cursor: pointer; padding: .3em 0; }
+  .field { display: block; margin: .35em 0; font-size: .85em; color: #888; }
+  .field input, .field select {
+    display: block; box-sizing: border-box; width: 100%; padding: .45em; margin-top: .1em;
+    font-size: 1rem; color: CanvasText; background: Canvas; border: 1px solid #8888; border-radius: .3em;
+  }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 .8em; }
 </style>
 </head>
 <body>
-<nav><a href="../">Song tables</a></nav>
-<h1>Upload results photos</h1>
+<nav><a href="../">Song tables</a><a id="to-upload" href="#">Upload</a><a id="to-fix" href="#fix">Fix photos</a></nav>
+<h1 id="heading">Upload results photos</h1>
 
 <!-- A login form, so the phone offers to keep the token in its passwords and fills it in
      again whenever the page asks. It submits to this page itself, and only the account name
@@ -57,19 +82,40 @@
 </form>
 
 <section id="main" hidden>
-  <p id="waiting"></p>
+  <p id="waiting" class="quiet"></p>
   <label id="choose" class="big">Choose photos<input id="pick" type="file" accept="image/*" multiple hidden></label>
-  <ul id="list"></ul>
+  <ul id="list" class="photos"></ul>
   <button id="send" class="big go" type="button" disabled>Upload</button>
   <p>Each photo is copied into this app as soon as you choose it, so one that isn't uploaded yet (the app
     was closed, or the connection dropped) is still here next time: tap Upload again. Photos then wait in
     the inbox until you run <code>python shared/inbox.py</code> on your PC, which logs them and updates the
     song tables.</p>
-  <details>
+  <details class="settings">
     <summary>Settings</summary>
     <p>Inbox: <code id="repo-name-2"></code></p>
     <button id="forget" class="big" type="button">Forget the token</button>
   </details>
+</section>
+
+<!-- The photos your PC couldn't log, which it sends here at the end of each run. -->
+<section id="fixes" hidden>
+  <p id="fix-status" class="quiet"></p>
+  <ul id="fix-list" class="photos"></ul>
+  <button id="fix-again" class="big" type="button">Check for a newer list</button>
+</section>
+
+<section id="fix-one" hidden>
+  <p><a href="#fix">All photos to fix</a> <span id="fix-place" class="quiet"></span></p>
+  <h2 id="fix-name"></h2>
+  <p id="fix-about" class="quiet"></p>
+  <div id="fix-photo" class="photo-box"><img alt="The photo"></div>
+  <ul id="fix-problems" class="problems"></ul>
+  <p id="fix-saved" class="done" hidden></p>
+  <fieldset class="choices" id="fix-games"><legend>Whose results, and which game?</legend></fieldset>
+  <p id="fix-hint" class="quiet"></p>
+  <div id="fix-reading" class="reading"></div>
+  <button id="fix-save" class="big go" type="button">Save</button>
+  <button id="fix-later" class="big" type="button">Leave it for now</button>
 </section>
 
 <script>
@@ -81,35 +127,33 @@ const LONG_SIDE = 2048;
 const THUMB_SIDE = 160;
 const KEY = "rhythm-inbox-token";
 const $ = id => document.getElementById(id);
-// The photos on the list: { name, label, extension, state, status (its text) }, where state
-// is "ready", "uploading", "done", "failed" (to try again) or "unreadable".
+// The photos on the upload list: { name, label, extension, state, status (its text) }, where
+// state is "ready", "uploading", "done", "failed" (to try again) or "unreadable".
 let items = [];
 let busy = false;
 
 $("repo-name").textContent = $("repo-name-2").textContent = REPO;
-if (location.search) history.replaceState(null, "", location.pathname);  // left by saving the token
-
-function show() {
-  const token = localStorage.getItem(KEY);
-  $("setup").hidden = !!token;
-  $("main").hidden = !token;
-  if (token) countWaiting();
-}
+if (location.search) history.replaceState(null, "", location.pathname + location.hash);  // left by saving the token
 
 // The form then really submits (reloading this page), which is when the phone offers to save it.
 $("setup").onsubmit = () => localStorage.setItem(KEY, $("token").value.trim());
 $("forget").onclick = () => {
   localStorage.removeItem(KEY);
-  show();
+  route();
 };
 
-// A call to GitHub's contents API for the inbox, such as "photos/x.jpg".
-function api(path, options = {}) {
-  return fetch(`https://api.github.com/repos/${REPO}/contents/${path}`, {
+const path = file => file.split("/").map(encodeURIComponent).join("/");
+
+// A call to GitHub's API for the inbox: its contents API for a path such as "photos/x.jpg",
+// or another part of the repository's API for a path starting with "/", such as "/git/trees".
+// raw gets a file's bytes, not a description of it.
+function api(where, options = {}, raw = false) {
+  const url = `https://api.github.com/repos/${REPO}` + (where.startsWith("/") ? where : `/contents/${path(where)}`);
+  return fetch(url, {
     ...options,
     headers: {
       Authorization: `Bearer ${localStorage.getItem(KEY)}`,
-      Accept: "application/vnd.github+json",
+      Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
     },
   });
@@ -124,13 +168,30 @@ function problem(response) {
   return `GitHub said ${response.status}`;
 }
 
+const pad = (n, width = 2) => String(n).padStart(width, "0");
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const stamp = now => `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-` +
+  `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+
+function base64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+// ---- Upload ----
+
 async function countWaiting() {
   try {
     const response = await api("photos");
     if (response.status === 404) return void ($("waiting").textContent = "No photos waiting for your PC.");
     if (!response.ok) return void ($("waiting").textContent = `Can't see the inbox: ${problem(response)}.`);
     const n = (await response.json()).filter(f => f.type === "file").length;
-    $("waiting").textContent = n ? `${n} photo${n === 1 ? "" : "s"} waiting for your PC.` : "No photos waiting for your PC.";
+    $("waiting").textContent = n ? `${plural(n, "photo")} waiting for your PC.` : "No photos waiting for your PC.";
   } catch {
     $("waiting").textContent = "Offline: can't see the inbox.";
   }
@@ -170,11 +231,6 @@ const forget = name => saved("readwrite", store => {
   store("jpegs").delete(name);
 });
 
-const pad = (n, width = 2) => String(n).padStart(width, "0");
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const stamp = now => `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-` +
-  `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-
 // The bitmap drawn at most side pixels long, as JPEG bytes.
 async function draw(bitmap, side, quality) {
   const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height));
@@ -209,7 +265,7 @@ function setStatus(item, text, className = "") {
   item.status.className = className;
 }
 
-// A row on the list for a photo, with a button to take it off.
+// A row on the upload list for a photo, with a button to take it off.
 function addRow(item, thumb) {
   const li = document.createElement("li");
   const img = document.createElement("img");
@@ -230,7 +286,6 @@ function addRow(item, thumb) {
   };
   li.append(img, item.status, remove);
   $("list").append(li);
-  item.row = li;
   items.push(item);
   return item;
 }
@@ -240,7 +295,7 @@ function refresh(text) {
   const left = items.filter(item => item.state === "ready" || item.state === "failed").length;
   const unreadable = items.filter(item => item.state === "unreadable").length;
   $("send").disabled = busy || !left;
-  $("send").textContent = text || (left ? `Upload ${left} photo${left === 1 ? "" : "s"}` : "Upload") +
+  $("send").textContent = text || (left ? `Upload ${plural(left, "photo")}` : "Upload") +
     (unreadable ? ` (${unreadable} couldn't be read: choose ${unreadable === 1 ? "it" : "them"} again)` : "");
   $("pick").disabled = busy;
   $("choose").classList.toggle("off", busy);
@@ -277,15 +332,6 @@ $("pick").onchange = async () => {
   refresh();
 };
 
-function base64(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result.split(",")[1]);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(blob);
-  });
-}
-
 // Upload one photo as photos/<name>.<extension>, then take it out of storage. GitHub turns
 // down a second change to the repository while one is still being saved, so that (and a
 // server error) is tried again. A photo already there was uploaded by an earlier try whose
@@ -293,10 +339,10 @@ function base64(blob) {
 async function upload(item) {
   const record = await saved("readonly", store => store("jpegs").get(item.name));
   if (!record) throw new Error("its copy in this app is gone; choose it again");
-  const path = `photos/${item.name}.${item.extension}`;
-  const body = JSON.stringify({ message: `Add ${path}`, content: await base64(new Blob([record.jpeg])) });
+  const file = `photos/${item.name}.${item.extension}`;
+  const body = JSON.stringify({ message: `Add ${file}`, content: await base64(new Blob([record.jpeg])) });
   for (let attempt = 1; ; attempt++) {
-    const response = await api(path, { method: "PUT", body });
+    const response = await api(file, { method: "PUT", body });
     if (response.ok || (response.status === 422 && (await response.text()).includes('"sha"'))) break;
     if (attempt < 4 && (response.status === 409 || response.status >= 500)) {
       await sleep(1000 * attempt);
@@ -355,8 +401,391 @@ async function restore() {
   refresh();
 }
 
-show();
+// ---- Fix photos ----
+// Your PC sends fix/list.json and a copy of each photo it couldn't log (see fixes.py); what
+// you decide for one is saved as answers/<its id>.json, which the PC applies on its next run.
+
+const NOT_COUNTED = "";
+let fix = null;          // fix/list.json: { made, games: {game: {folder, player, choices, titles}}, photos }
+let answers = new Map(); // id -> { sha, answer: { game, reading } } for answers waiting for the PC
+let loading = null;
+const pictures = new Map();  // id -> a promise of the photo's address
+const thumbs = new Map();    // id -> a promise of its thumbnail's address
+
+// Fetch the list and the answers saved so far (again if again is set).
+function loadFixes(again = false) {
+  if (loading && !again) return loading;
+  loading = (async () => {
+    $("fix-status").textContent = "Getting the photos to fix...";
+    const [listed, tree] = await Promise.all([api("fix/list.json", {}, true), api("/git/trees/HEAD?recursive=1")]);
+    if (listed.status === 404) fix = { made: "", games: {}, photos: [] };
+    else if (!listed.ok) throw new Error(problem(listed));
+    else fix = await listed.json();
+    const files = tree.ok ? (await tree.json()).tree : [];
+    const known = new Set(fix.photos.map(photo => photo.id));
+    answers = new Map();
+    await Promise.all(files.filter(f => f.path.startsWith("answers/") && f.path.endsWith(".json")).map(async f => {
+      const id = f.path.slice("answers/".length, -".json".length);
+      if (!known.has(id)) return;
+      const response = await api(f.path, {}, true);
+      answers.set(id, { sha: f.sha, answer: response.ok ? await response.json() : {} });
+    }));
+    tally();
+  })();
+  loading.catch(error => {
+    loading = null;
+    $("fix-status").textContent = `Can't get the photos to fix: ${error.message}.`;
+  });
+  return loading;
+}
+
+// The number of photos to fix on the tab, leaving out those answered.
+function tally() {
+  const left = fix ? fix.photos.filter(photo => !answers.has(photo.id)).length : 0;
+  $("to-fix").textContent = left ? `Fix photos (${left})` : "Fix photos";
+}
+
+// A photo's address, fetched once.
+function picture(id) {
+  if (!pictures.has(id)) {
+    pictures.set(id, api(`fix/${id}`, {}, true).then(async response => {
+      if (!response.ok) throw new Error(problem(response));
+      return URL.createObjectURL(await response.blob());
+    }));
+    pictures.get(id).catch(() => pictures.delete(id));
+  }
+  return pictures.get(id);
+}
+
+// A small copy of a photo for the list, made one at a time so a long list doesn't use up the
+// phone's memory.
+let thumbQueue = Promise.resolve();
+function thumbnail(id) {
+  if (!thumbs.has(id)) {
+    const made = thumbQueue.then(async () => {
+      const blob = await (await fetch(await picture(id))).blob();
+      const bitmap = await createImageBitmap(blob);
+      try {
+        return URL.createObjectURL(new Blob([await draw(bitmap, THUMB_SIDE, 0.7)], { type: "image/jpeg" }));
+      } finally {
+        bitmap.close();
+      }
+    });
+    thumbQueue = made.catch(() => {});
+    thumbs.set(id, made);
+  }
+  return thumbs.get(id);
+}
+
+const lazy = "IntersectionObserver" in window && new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    lazy.unobserve(entry.target);
+    thumbnail(entry.target.dataset.id).then(src => (entry.target.src = src), () => {});
+  }
+}, { rootMargin: "200px" });
+
+function gameName(photo) {
+  return photo.game || "not sorted";
+}
+
+// What an answer will do, in words.
+function answerText(photo, answer) {
+  if (answer.game === NOT_COUNTED) return "not to count";
+  if (answer.game !== photo.game) return `moving to ${answer.game}`;
+  return "corrected";
+}
+
+function renderList() {
+  const n = fix.photos.length;
+  const answered = fix.photos.filter(photo => answers.has(photo.id)).length;
+  $("fix-status").textContent = !n
+    ? "Nothing to fix. Your PC sends the photos it couldn't log here each time it runs inbox.py."
+    : `${plural(n, "photo")} your PC couldn't log, as of its run at ${fix.made}.` +
+      (answered ? ` ${answered} answered: your PC applies ${answered === 1 ? "it" : "them"} on its next run.` : "");
+  const list = $("fix-list");
+  list.replaceChildren();
+  for (const photo of fix.photos) {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = `#fix/${encodeURIComponent(photo.id)}`;
+    const img = document.createElement("img");
+    img.alt = "";
+    img.dataset.id = photo.id;
+    if (photo.image !== false) lazy ? lazy.observe(img) : thumbnail(photo.id).then(src => (img.src = src), () => {});
+    const text = document.createElement("span");
+    const name = document.createElement("strong");
+    name.textContent = photo.id.split("/").pop();
+    const about = document.createElement("small");
+    const answer = answers.get(photo.id);
+    about.textContent = `${gameName(photo)} · ${answer ? `answered: ${answerText(photo, answer.answer)}` : photo.problems[0]}`;
+    if (answer) about.className = "done";
+    text.append(name, about);
+    a.append(img, text);
+    li.append(a);
+    list.append(li);
+  }
+}
+
+// The form for what was read from a photo: each value as a field, a stage's (or track's)
+// values together, and each player's values under their name, the other player's folded away.
+function readingForm(reading, photo, game) {
+  const form = document.createElement("div");
+  const fields = [];
+  const choices = game.choices || {};
+  const label = key => key.charAt(0).toUpperCase() + key.slice(1);
+
+  function field(key, at, value) {
+    const wrap = document.createElement("label");
+    wrap.className = "field";
+    wrap.append(label(key));
+    let input;
+    const options = choices[key];
+    if (options) {
+      input = document.createElement("select");
+      const text = String(value ?? "");
+      const same = options.find(option => option.toLowerCase() === text.trim().toLowerCase());
+      input.add(new Option("—", ""));
+      if (text && same === undefined) input.add(new Option(`${text} (as read)`, text));
+      for (const option of options) input.add(new Option(option, option));
+      input.value = same ?? text;
+    } else {
+      input = document.createElement("input");
+      input.value = value ?? "";
+      input.autocomplete = "off";
+      input.setAttribute("autocapitalize", "off");
+      input.spellcheck = false;
+      if (key === "title" && game.titles?.length) input.setAttribute("list", titleList(game));
+      if (/score|skill|rating|accuracy|level/.test(key)) input.inputMode = "decimal";
+    }
+    fields.push({ at, input });
+    wrap.append(input);
+    return wrap;
+  }
+
+  function values(object, at, into) {
+    const grid = document.createElement("div");
+    grid.className = "grid";
+    for (const [key, value] of Object.entries(object)) {
+      if (value !== null && typeof value === "object") continue;
+      grid.append(field(key, [...at, key], value));
+    }
+    into.append(grid);
+  }
+
+  for (const [key, value] of Object.entries(reading)) {
+    if (Array.isArray(value)) {
+      const kind = label(key.replace(/s$/, ""));
+      value.forEach((stage, i) => {
+        const set = document.createElement("fieldset");
+        const legend = document.createElement("legend");
+        legend.textContent = `${kind} ${i + 1}`;
+        set.append(legend);
+        for (const [part, inner] of Object.entries(stage)) {
+          if (inner !== null && typeof inner === "object") {
+            const details = document.createElement("details");
+            const summary = document.createElement("summary");
+            const name = reading[`${part} player`];
+            summary.textContent = `${label(part)} player${name ? `: ${name}` : ""}`;
+            details.open = !photo.side || photo.side === part;
+            details.append(summary);
+            values(inner, [key, i, part], details);
+            set.append(details);
+          } else {
+            set.append(field(part, [key, i, part], inner));
+          }
+        }
+        form.append(set);
+      });
+    } else if (value !== null && typeof value === "object") {
+      values(value, [key], form);
+    } else {
+      form.append(field(key, [key], value));
+    }
+  }
+  // What was read, with the fields' values in it.
+  form.collect = () => {
+    const copy = JSON.parse(JSON.stringify(reading));
+    for (const { at, input } of fields) {
+      const last = at[at.length - 1];
+      at.slice(0, -1).reduce((into, step) => into[step], copy)[last] = input.value.trim();
+    }
+    return copy;
+  };
+  return form;
+}
+
+// A list of a game's song titles for the title fields to suggest from, made once.
+function titleList(game) {
+  const id = `titles-${game.folder}`;
+  if (!$(id)) {
+    const list = document.createElement("datalist");
+    list.id = id;
+    for (const title of game.titles) list.append(new Option(title));
+    document.body.append(list);
+  }
+  return id;
+}
+
+let current = null;  // { photo, form } shown in #fix-one
+
+function renderOne(id) {
+  const index = fix.photos.findIndex(photo => photo.id === id);
+  if (index < 0) return void (location.hash = "#fix");
+  const photo = fix.photos[index];
+  const answer = answers.get(id)?.answer;
+  $("fix-place").textContent = `· ${index + 1} of ${fix.photos.length}`;
+  $("fix-name").textContent = id.split("/").pop();
+  $("fix-about").textContent = `${gameName(photo)}` + (photo.since ? ` · not logged since ${photo.since}` : "");
+  const box = $("fix-photo");
+  box.classList.remove("zoom");
+  const img = box.querySelector("img");
+  img.removeAttribute("src");
+  if (photo.image !== false) picture(id).then(src => { if (current?.photo === photo) img.src = src; }, () => {});
+  $("fix-problems").replaceChildren(...photo.problems.map(text => Object.assign(document.createElement("li"), { textContent: text })));
+  $("fix-saved").hidden = !answer;
+  if (answer) $("fix-saved").textContent = `Answered (${answerText(photo, answer)}): your PC applies it on its next run. Saving again replaces it.`;
+
+  const games = $("fix-games");
+  games.querySelectorAll("label").forEach(label => label.remove());
+  const picked = answer ? answer.game : photo.game || null;
+  for (const [value, text] of [...Object.keys(fix.games).map(game => [game, game]), [NOT_COUNTED, "Don't count it"]]) {
+    const option = document.createElement("label");
+    const radio = Object.assign(document.createElement("input"), { type: "radio", name: "game", value });
+    radio.checked = value === picked;
+    radio.onchange = () => showGame(photo, answer);
+    option.append(radio, text);
+    games.append(option);
+  }
+  current = { photo, form: null };
+  showGame(photo, answer);
+  // The next photo is fetched while this one is looked at.
+  const next = nextPhoto(index);
+  if (next && next.image !== false) picture(next.id).catch(() => {});
+  window.scrollTo(0, 0);
+}
+
+// The form, hint and Save button for the game chosen.
+function showGame(photo, answer) {
+  const chosen = $("fix-games").querySelector("input:checked")?.value;
+  const hint = $("fix-hint");
+  const holder = $("fix-reading");
+  holder.replaceChildren();
+  current.form = null;
+  $("fix-save").disabled = chosen === undefined;
+  if (chosen === undefined) {
+    hint.textContent = "Pick the game, or Don't count it for anything else (someone else's results, say).";
+  } else if (chosen === NOT_COUNTED) {
+    hint.textContent = "Your PC keeps it in inbox/skipped, off every list.";
+  } else if (chosen !== photo.game) {
+    hint.textContent = `Your PC moves it to ${chosen}'s photos and reads it there.`;
+  } else if (!photo.reading) {
+    hint.textContent = "Not read yet: your PC reads it on its next run (a maimai photo once its song list is saved).";
+    $("fix-save").disabled = true;
+  } else {
+    hint.textContent = "Correct what was misread, then save: your PC checks it again on its next run.";
+    const reading = answer?.game === photo.game && answer.reading ? answer.reading : photo.reading;
+    current.form = readingForm(reading, photo, fix.games[photo.game] || {});
+    holder.append(current.form);
+  }
+}
+
+$("fix-photo").onclick = () => $("fix-photo").classList.toggle("zoom");
+$("fix-again").onclick = () => loadFixes(true).then(renderList, () => {});
+
+// The next photo after index with no answer, going round to the start; null if there is none.
+function nextPhoto(index) {
+  const n = fix.photos.length;
+  for (let step = 1; step < n; step++) {
+    const photo = fix.photos[(index + step) % n];
+    if (!answers.has(photo.id)) return photo;
+  }
+  return null;
+}
+
+function goNext() {
+  const next = nextPhoto(fix.photos.indexOf(current.photo));
+  location.hash = next ? `#fix/${encodeURIComponent(next.id)}` : "#fix";
+}
+$("fix-later").onclick = goNext;
+
+// Save the answer for a photo as answers/<id>.json, over the one there if there is one.
+async function saveAnswer(id, answer) {
+  const file = `answers/${id}.json`;
+  const content = await base64(new Blob([JSON.stringify(answer, null, 1)], { type: "application/json" }));
+  for (let attempt = 1; ; attempt++) {
+    const sha = answers.get(id)?.sha;
+    const response = await api(file, { method: "PUT", body: JSON.stringify({ message: `Answer for ${id}`, content, ...(sha ? { sha } : {}) }) });
+    if (response.ok) {
+      answers.set(id, { sha: (await response.json()).content.sha, answer });
+      return;
+    }
+    // Saved meanwhile (or applied and deleted) by something else: try again over what is there now.
+    if (attempt < 3 && (response.status === 409 || response.status === 422)) {
+      const there = await api(file);
+      if (there.ok) answers.set(id, { sha: (await there.json()).sha, answer });
+      else answers.delete(id);
+      await sleep(500 * attempt);
+      continue;
+    }
+    throw new Error(problem(response));
+  }
+}
+
+$("fix-save").onclick = async () => {
+  const { photo, form } = current;
+  const game = $("fix-games").querySelector("input:checked")?.value;
+  const answer = { game, reading: game === photo.game && form ? form.collect() : null };
+  if (game !== NOT_COUNTED && game === photo.game && JSON.stringify(answer.reading) === JSON.stringify(photo.reading) &&
+      !answers.has(photo.id)) {
+    $("fix-hint").textContent = "Nothing changed: correct what was misread first, or pick another game.";
+    return;
+  }
+  const button = $("fix-save");
+  button.disabled = true;
+  button.textContent = "Saving...";
+  try {
+    await saveAnswer(photo.id, answer);
+    tally();
+    goNext();
+  } catch (error) {
+    $("fix-hint").textContent = `Not saved: ${error.message}.`;
+  } finally {
+    button.disabled = false;
+    button.textContent = "Save";
+  }
+};
+
+// ---- Which screen ----
+// #fix is the list of photos to fix and #fix/<id> one of them; anything else is Upload.
+
+async function route() {
+  const token = localStorage.getItem(KEY);
+  const where = decodeURIComponent(location.hash.slice(1));
+  const fixing = where === "fix" || where.startsWith("fix/");
+  $("setup").hidden = !!token;
+  $("main").hidden = !token || fixing;
+  $("fixes").hidden = !token || where !== "fix";
+  $("fix-one").hidden = !token || !where.startsWith("fix/");
+  $("heading").textContent = fixing ? "Photos to fix" : "Upload results photos";
+  $("to-upload").className = fixing ? "" : "here";
+  $("to-fix").className = fixing ? "here" : "";
+  if (!token) return;
+  if (!fixing) return void countWaiting();
+  try {
+    await loadFixes();
+  } catch {
+    if (where !== "fix") location.hash = "#fix";  // where the status line says what went wrong
+    return;
+  }
+  if (where === "fix") renderList();
+  else renderOne(where.slice("fix/".length));
+}
+window.onhashchange = route;
+
+route();
 restore();
+if (localStorage.getItem(KEY) && !location.hash.startsWith("#fix")) loadFixes().catch(() => {});  // for the count on the tab
 </script>
 </body>
 </html>
