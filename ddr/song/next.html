@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Play next - DDR</title>
+<style>
+  :root { color-scheme: light dark; }
+  html { font-size: clamp(14px, 0.25vw + 10px, 17px); }
+  body { font: 1rem system-ui, sans-serif; margin: 0 auto; padding: 1em; max-width: 46em; box-sizing: border-box; }
+  a { color: inherit; text-underline-offset: .15em; }
+  #back { display: inline-block; margin-bottom: .8em; }
+  h1 { margin: 0 0 .3em; font-size: 1.8em; }
+  .note { opacity: .7; }
+  #list { list-style: none; padding: 0; margin: 1em 0; }
+  #list li { display: grid; grid-template-columns: 1fr auto; gap: .2em 1em; align-items: center;
+    padding: .6em 0; border-bottom: 1px solid #8884; }
+  .song { font-weight: bold; font-size: 1.1em; overflow-wrap: anywhere; }
+  .artist { opacity: .8; overflow-wrap: anywhere; }
+  .chart { font-weight: bold; color: var(--diff); white-space: nowrap; }
+  .added { opacity: .6; font-size: .9em; }
+  .BEGINNER { --diff: #2aa3d0; } .BASIC { --diff: #b88f00; } .DIFFICULT { --diff: #d2382f; }
+  .EXPERT { --diff: #2e9b46; } .CHALLENGE { --diff: #a046c4; }
+  button { font: inherit; padding: .3em .8em; border: 1px solid #8888; border-radius: .3em;
+    background: Canvas; color: CanvasText; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  .side { grid-row: span 3; display: flex; flex-direction: column; align-items: flex-end; gap: .3em; }
+</style>
+</head>
+<body>
+<a id="back" href="../">&larr; DDR songs</a>
+<h1>Play next</h1>
+<p id="status" class="note"></p>
+<ul id="list"></ul>
+<p id="empty" class="note" hidden>Nothing yet.</p>
+<p class="note">Add a chart from its song page: pick the chart, then Play next. Adding and
+  removing work on a device where the Upload page has its token; anywhere else this list is as
+  of the last time the PC published the site.</p>
+<script src="play_next.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}, ...children) => {
+  const element = Object.assign(document.createElement(tag), props);
+  element.append(...children);
+  return element;
+};
+let published = null;
+window.showPlayNext = list => { published = list; };
+
+function show(list, live) {
+  $("empty").hidden = list.length > 0;
+  $("list").replaceChildren(...list.map(entry => {
+    const link = `index.html?id=${encodeURIComponent(entry.id)}#${entry.style}-${entry.difficulty}`;
+    const side = make("div", { className: "side" },
+      make("span", { className: `chart ${entry.difficulty}` },
+           `${entry.style === "Double" ? "DP" : "SP"} ${entry.difficulty}${entry.level ? ` ${entry.level}` : ""}`));
+    if (live) {
+      side.append(make("button", { type: "button", textContent: "Played", title: "Take it off the list",
+        onclick: async event => {
+          event.target.disabled = true;
+          try {
+            show(await PlayNext.remove(entry), true);
+          } catch (error) {
+            event.target.disabled = false;
+            $("status").textContent = `Couldn't change the list: ${error.message}.`;
+          }
+        } }));
+    }
+    return make("li", {}, make("a", { className: "song", href: link, textContent: entry.title }), side,
+                make("span", { className: "artist", textContent: entry.artist }),
+                make("span", { className: "added", textContent: entry.added ? `Added ${entry.added}` : "" }));
+  }));
+}
+
+async function start() {
+  // The published copy loads like a song's data, so this works from the PC's files as well.
+  await new Promise(done => document.head.append(make("script", { src: "../play-next.js", onload: done, onerror: done })));
+  if (PlayNext.canEdit()) {
+    $("status").textContent = "Loading the list…";
+    try {
+      show(await PlayNext.load(), true);
+      $("status").textContent = "As it is now. Played takes a chart off.";
+      return;
+    } catch (error) {
+      $("status").textContent = `Couldn't load the list as it is now (${error.message}), so this is the published copy.`;
+    }
+  } else {
+    $("status").textContent = "As of the last time the site was published.";
+  }
+  show(published || [], false);
+}
+start();
+</script>
+</body>
+</html>

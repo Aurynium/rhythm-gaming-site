@@ -10,7 +10,12 @@
   html { font-size: clamp(14px, 0.25vw + 10px, 17px); }
   body { font: 1rem system-ui, sans-serif; margin: 0 auto; padding: 1em; max-width: 46em; box-sizing: border-box; }
   a { color: inherit; text-underline-offset: .15em; }
-  #back { display: inline-block; margin-bottom: .8em; }
+  #back, #to-next { display: inline-block; margin-bottom: .8em; }
+  #to-next { margin-left: 1.2em; }
+  .next-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4em .8em; margin: .6em 0; }
+  .next-row button { font: inherit; padding: .3em .8em; border: 1px solid var(--diff); border-radius: .3em;
+    background: Canvas; color: CanvasText; cursor: pointer; }
+  .next-row button.on { background: var(--diff); color: #fff; }
   h1 { margin: 0; font-size: 1.8em; overflow-wrap: anywhere; }
   #artist { margin: .2em 0 1em; font-size: 1.15em; opacity: .85; overflow-wrap: anywhere; }
   #facts { display: grid; grid-template-columns: max-content 1fr; gap: .3em 1.2em; margin: 0 0 1.5em; }
@@ -43,10 +48,13 @@
   tr.now td { font-weight: bold; }
   .note { opacity: .7; }
   #missing { margin-top: 2em; }
+  #history { margin-top: 2em; }
+  #history ul { margin: 0; padding-left: 1.2em; }
+  #history li { margin: .3em 0; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
-<a id="back" href="../">&larr; DDR songs</a>
+<a id="back" href="../">&larr; DDR songs</a><a id="to-next" href="next.html">Play next</a>
 <main id="song" hidden>
   <h1 id="title"></h1>
   <p id="artist"></p>
@@ -57,8 +65,15 @@
     <div id="difficulties" class="row" role="group" aria-label="Difficulty"></div>
     <div id="chart"></div>
   </section>
+  <section id="history" hidden>
+    <h2>History</h2>
+    <p class="note">Every listing of the song on the game pages: how it came to each game and what
+      unlocked it there, kept once it is open to all.</p>
+    <ul id="listings"></ul>
+  </section>
 </main>
 <p id="missing" hidden>There is no song with this address. It may have left the song list.</p>
+<script src="play_next.js"></script>
 <script>
 const STYLES = { Single: "SP", Double: "DP" };
 const DIFFICULTIES = ["BEGINNER", "BASIC", "DIFFICULT", "EXPERT", "CHALLENGE"];
@@ -69,6 +84,8 @@ const make = (tag, props = {}, ...children) => {
   return element;
 };
 const number = text => (text === "" || text == null ? "" : Number(text).toLocaleString("en-US"));
+const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
+const stat = (name, value) => make("div", {}, make("small", {}, name), make("b", {}, value || "–"));
 
 // The song's data file calls showSong with what its page shows (see songpage.py).
 window.showSong = song => {
@@ -78,10 +95,15 @@ window.showSong = song => {
   if (song.era) document.body.classList.add(song.era);
   const facts = [
     ["Game introduced", song.game], ["Era", song.era], ["BPM", song.bpm],
+    ["Length", song.length ? `${clock(song.length)} to the last step` : ""],
     ["In your StepMania library", song.have ? "Yes" : "No"],
-    ...song.needs.map(([kind, detail]) => ["Unlock", detail ? `${kind}: ${detail}` : kind]),
+    ...song.needs.map(([kind, detail]) => ["Needs now", detail ? `${kind}: ${detail}` : kind]),
   ];
   for (const [name, value] of facts.filter(([, value]) => value)) $("facts").append(make("dt", {}, name), make("dd", {}, value));
+  // Game names without the series name, which every one starts with: "A3", "WORLD".
+  $("listings").replaceChildren(...(song.history || []).map(([game, where]) =>
+    make("li", {}, make("b", {}, game.replace(/^Dance ?Dance ?Revolution /i, "")), ` ${where}`)));
+  $("history").hidden = !song.history?.length;
   $("song").hidden = false;
 
   const chartOf = (style, difficulty) => song.charts.find(c => c.style === style && c.difficulty === difficulty);
@@ -93,6 +115,11 @@ window.showSong = song => {
   };
   const best = [...song.charts].filter(c => c.best).sort((a, b) => (b.best.skill || 0) - (a.best.skill || 0))[0];
   let picked = named() || best || chartOf("Single", "EXPERT") || song.charts[0];
+  // The play-next list as it is now, on a device that can change it (see play_next.js).
+  let nextList = null, nextProblem = "";
+  if (PlayNext.canEdit()) {
+    PlayNext.load().then(list => { nextList = list; }, error => { nextProblem = error.message; }).then(draw);
+  }
   addEventListener("hashchange", () => {
     if (named() && named() !== picked) {
       picked = named();
@@ -122,15 +149,49 @@ window.showSong = song => {
     draw();
   }
 
-  // A chart: its level, your best and plays, where it stands in your era, and what each flare gauge earns.
+  // A button to put the chart on the play-next list, or take it off.
+  function nextRow(chart) {
+    const entry = { id: song.id, title: song.title, artist: song.artist, style: chart.style,
+                    difficulty: chart.difficulty, level: chart.level };
+    const on = nextList && PlayNext.has(nextList, entry);
+    const note = make("span", { className: "note" }, nextProblem ? `Couldn't load the play-next list: ${nextProblem}.` : "");
+    const button = make("button", {
+      type: "button", className: on ? "on" : "", disabled: !nextList,
+      textContent: !nextList ? "Play next" : on ? "✓ On your play-next list" : "+ Play next",
+      title: on ? "Take it off the list" : "Add it to the list",
+      onclick: async () => {
+        button.disabled = true;
+        note.textContent = "Saving…";
+        try {
+          nextList = await (on ? PlayNext.remove(entry) : PlayNext.add(entry));
+          draw();
+        } catch (error) {
+          button.disabled = false;
+          note.textContent = `Couldn't change the list: ${error.message}.`;
+        }
+      },
+    });
+    return make("div", { className: "next-row" }, button, note);
+  }
+
+  // A chart: its level and what its simfile holds, your best and plays, where it stands in
+  // your era, and what each flare gauge earns.
   function chartView(chart) {
     const parts = [make("div", { className: "head" },
       make("span", {}, `${chart.style.toUpperCase()} ${chart.difficulty}`),
       make("strong", {}, chart.level ? `Lv.${chart.level}` : "Lv.?"))];
+    if (PlayNext.canEdit()) parts.push(nextRow(chart));
+    const found = chart.stats;
+    if (found) {
+      parts.push(make("div", { className: "best" }, stat("Steps", number(found.steps)), stat("Jumps", number(found.jumps)),
+        stat("Freezes", number(found.freezes)), stat("Shocks", number(found.shocks)), stat("Stops", number(found.stops)),
+        stat("BPM", found.bpm), stat("Length", found.length ? clock(found.length) : ""),
+        stat("Peak steps/s", found.peak ? found.peak.toFixed(1) : ""),
+        stat("Longest 8ths", found.stream8 ? number(found.stream8) : ""), stat("Longest 16ths", found.stream16 ? number(found.stream16) : "")));
+    }
     const best = chart.best;
     if (best) {
-      const stat = (name, value) => make("div", {}, make("small", {}, name), make("b", {}, value || "–"));
-      parts.push(make("div", { className: "best" }, stat("Best score", number(best.score)), stat("Rank", best.rank),
+      parts.push(make("h3", {}, "Your best"), make("div", { className: "best" }, stat("Best score", number(best.score)), stat("Rank", best.rank),
         stat("Flare", best.flare), stat("Flare skill", number(best.skill)), stat("Plays logged", String(chart.plays))));
     } else {
       parts.push(make("p", { className: "note" }, "Not played yet."));
@@ -149,7 +210,11 @@ window.showSong = song => {
         make("tr", {}, make("th", {}, "Flare"), make("th", { className: "n" }, "Earns"),
              make("th", { className: "n" }, `Adds to your ${song.era} total`)), ...rows));
     }
-    parts.push(make("p", { className: "note" }, "Step counts and a chart viewer will come from the simfiles."));
+    parts.push(make("p", { className: "note" }, found
+      ? `From the simfile in your library. Steps count a jump once, as the combo does; length is first to last step; `
+        + `peak is the most steps in any 2 seconds, per second; the longest 8ths and 16ths are the most steps in a row `
+        + `that close together (a stop breaks a run).`
+      : "No simfile for this chart in your library, so no step counts."));
     return parts;
   }
   draw();
