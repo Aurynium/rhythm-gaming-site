@@ -218,7 +218,7 @@ window.showSong = song => {
     choices("layout", LAYOUTS, layout, key => { layout = key; localStorage.setItem("viewer-layout", key); });
     choices("spacing", Object.fromEntries(Object.keys(SPACINGS).map(name => [name, name])), spacing,
             key => { spacing = key; localStorage.setItem("viewer-spacing", key); });
-    choices("colours", { NOTE: "NOTE colours", DETAILED: "Detailed colours" }, colouring,
+    choices("colours", { NOTE: "NOTE colours", RAINBOW: "RAINBOW colours", DETAILED: "Detailed colours" }, colouring,
             key => { colouring = key; localStorage.setItem("viewer-colours", key); });
     // A switch for the combo marks, the feet, all the patterns at once, and each pattern this
     // chart has, with how many.

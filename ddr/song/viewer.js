@@ -5,15 +5,24 @@
 // It draws the chart as columns of MEASURES measures, or as one large map on half the width
 // with the patterns labelled on the other half.
 const UNITS = 48, MEASURE = 4 * UNITS, MEASURES = 4;
-// Arrow colours: [48ths of a beat it falls on a multiple of, colour, name], the first that fits.
-// NOTE is DDR's: 4ths red, 8ths blue, 16ths yellow, everything else green. DETAILED tells the
-// rest apart too, in StepMania's colours.
+// Arrow colours: [whether an arrow at a place (in 48ths) is this kind, colour, name], the first
+// that fits. NOTE is DDR's since WORLD: 4ths red, 8ths blue, 16ths yellow, everything else
+// green. RAINBOW is DDR's from DDR (2014) to A3, by how far past the beat an arrow comes (RemyWiki,
+// DDR AC General Info): to a quarter of a beat pink, to half blue, to three quarters purple, and
+// orange from there to the beat itself; there each colour is a cycling gradient, here it's flat.
+// DETAILED tells every note value apart, in StepMania's colours.
+const every = unit => at => at % unit === 0;
+const past = (from, to) => at => (at % UNITS || UNITS) > from && (at % UNITS || UNITS) <= to;
 const COLOURINGS = {
-  NOTE: [[48, "#e8413c", "4th"], [24, "#3a7ee8", "8th"], [12, "#e8c21f", "16th"], [1, "#45b649", "other"]],
-  DETAILED: [[48, "#e8413c", "4th"], [24, "#3a7ee8", "8th"], [16, "#9b59d9", "12th"], [12, "#e8c21f", "16th"],
-    [8, "#e86bb5", "24th"], [6, "#f08a24", "32nd"], [4, "#2fbfcf", "48th"], [3, "#45b649", "64th"], [1, "#999", "finer"]],
+  NOTE: [[every(48), "#e8413c", "4th"], [every(24), "#3a7ee8", "8th"], [every(12), "#e8c21f", "16th"],
+    [every(1), "#45b649", "other"]],
+  RAINBOW: [[past(36, 48), "#f08a24", "the beat (from ¾ before)"], [past(0, 12), "#f06bb5", "to ¼ past"],
+    [past(12, 24), "#3a7ee8", "¼ to ½ past"], [past(24, 36), "#9b59d9", "½ to ¾ past"]],
+  DETAILED: [[every(48), "#e8413c", "4th"], [every(24), "#3a7ee8", "8th"], [every(16), "#9b59d9", "12th"],
+    [every(12), "#e8c21f", "16th"], [every(8), "#e86bb5", "24th"], [every(6), "#f08a24", "32nd"],
+    [every(4), "#2fbfcf", "48th"], [every(3), "#45b649", "64th"], [every(1), "#999", "finer"]],
 };
-const noteKind = (at, colours) => colours.findIndex(([unit]) => at % unit === 0);
+const noteKind = (at, colours) => colours.findIndex(([fits]) => fits(at));
 const COMBO = "#8e44ad";  // the colour of the combo marks
 const SPACINGS = { Compact: 1.25, Normal: 2, Wide: 3.5 };
 const LAYOUTS = { columns: "Columns", left: "Large, left", right: "Large, right" };
