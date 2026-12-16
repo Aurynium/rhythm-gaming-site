@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pattern examples - DDR</title>
+<style>
+  :root { color-scheme: light dark; }
+  html { font-size: clamp(14px, 0.25vw + 10px, 17px); }
+  body { font: 1rem system-ui, sans-serif; margin: 0 auto; padding: 1em; max-width: 82em; box-sizing: border-box; }
+  a { color: inherit; text-underline-offset: .15em; }
+  nav a { margin-right: 1.2em; }
+  h1 { margin: .5em 0 .3em; font-size: 1.8em; }
+  h2 { margin: .8em 0 .2em; padding-left: .4em; border-left: .4em solid var(--mark, #888); }
+  .note { opacity: .7; }
+  button { font: inherit; padding: .3em .7em; border: 1px solid #8888; border-radius: .3em;
+    background: Canvas; color: CanvasText; cursor: pointer; }
+  #names { display: flex; flex-wrap: wrap; gap: .3em; margin: .6em 0; }
+  #names button { border-left: .35em solid var(--mark, #888); }
+  #names button[aria-pressed="true"] { background: CanvasText; color: Canvas; }
+  #about { max-width: 46em; }
+  #cards { display: flex; flex-wrap: wrap; gap: 1.2em; align-items: flex-start; margin: 1em 0; }
+  .card { width: 14em; display: flex; flex-direction: column; gap: .5em; }
+  .card .info { display: flex; flex-direction: column; gap: .3em; }
+  /* On a phone each example takes a row, its text beside the picture. */
+  @media (max-width: 560px) {
+    .card { width: 100%; flex-direction: row-reverse; align-items: flex-start; gap: 1em; }
+    .card .info { flex: 1; min-width: 0; }
+  }
+  .card .levels { font-size: .85em; font-weight: bold; opacity: .7; }
+  .card .song { font-weight: bold; overflow-wrap: anywhere; }
+  .card .chart { font-weight: bold; color: var(--diff); }
+  .card .where, .card .also { font-size: .85em; }
+  .card .also { opacity: .7; }
+  .card .buttons { display: flex; flex-wrap: wrap; gap: .3em; }
+  .card .buttons button { font-size: .85em; padding: .2em .5em; }
+  .card svg { overflow: visible; }
+  .BEGINNER { --diff: #2aa3d0; } .BASIC { --diff: #b88f00; } .DIFFICULT { --diff: #d2382f; }
+  .EXPERT { --diff: #2e9b46; } .CHALLENGE { --diff: #a046c4; }
+  #legend { display: flex; flex-wrap: wrap; gap: .2em .9em; font-size: .9em; margin: .3em 0; }
+  #legend i { display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin-right: .3em; vertical-align: -.05em; }
+</style>
+</head>
+<body>
+<nav><a href="../">&larr; DDR songs</a><a href="patterns.html">Patterns</a><a href="next.html">Play next</a></nav>
+<h1>Pattern examples</h1>
+<p class="note">Each pattern the first pass finds, shown where it finds it in a chart at each band of levels:
+  charts you've played first. Pick a pattern to see it.</p>
+<div id="names" role="group" aria-label="Pattern"></div>
+<h2 id="name"></h2>
+<p id="about"></p>
+<div id="cards"></div>
+<div id="legend"></div>
+<p class="note">Each example runs from two beats before the pattern to two beats after it, with the
+  pattern's band behind it and the feet worked out for each arrow (L or R). Measure numbers on the
+  left, BPM changes and stops on the right. "Next spot" shows the pattern somewhere else in the same
+  chart; "Another chart" shows one more at the same levels. The song's name opens the whole chart,
+  at this spot.</p>
+<script src="viewer.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}, ...children) => {
+  const element = Object.assign(document.createElement(tag), props);
+  element.append(...children);
+  return element;
+};
+// How much an example shows around the pattern, and the most it shows (in 48ths of a beat).
+const AROUND = 2 * UNITS, LONGEST = 2 * MEASURE + 2 * AROUND;
+let data = null, name = "", shown = [];
+const colours = COLOURINGS[localStorage.getItem("viewer-colours")] || COLOURINGS.NOTE;
+const spacing = SPACINGS[localStorage.getItem("viewer-spacing")] || SPACINGS.Normal;
+
+// Each song's note file calls showNotes as it loads, so they're loaded one at a time.
+const notes = new Map();
+let loading = Promise.resolve();
+const notesOf = id => {
+  if (!notes.has(id)) {
+    loading = loading.then(() => new Promise(resolve => {
+      window.showNotes = resolve;
+      document.head.append(make("script", { src: `notes/${id}.js`, onerror: () => resolve(null) }));
+    }));
+    notes.set(id, loading);
+  }
+  return notes.get(id);
+};
+
+window.showExamples = loaded => {
+  data = loaded;
+  const named = () => {
+    const wanted = decodeURIComponent(location.hash.slice(1));
+    return data.patterns.includes(wanted) ? wanted : data.patterns[0];
+  };
+  pick(named(), false);
+  addEventListener("hashchange", () => { if (named() !== name) pick(named(), false); });
+  $("legend").replaceChildren(...[...colours.map(([, colour, kind]) => [colour, kind]),
+    ["#4cbb5a", "freeze"], ["#d98b3a", "roll"], ["#8fdcff", "shock"]]
+    .map(([colour, kind]) => make("span", {}, make("i", { style: `background:${colour}` }), kind)));
+};
+
+function pick(pattern, keep = true) {
+  name = pattern;
+  if (keep) history.replaceState(null, "", `#${encodeURIComponent(name)}`);
+  $("names").replaceChildren(...data.patterns.map(other => {
+    const button = make("button", { type: "button", textContent: other, onclick: () => pick(other) });
+    button.style.setProperty("--mark", PATTERN_COLOURS[other] || "#888");
+    button.setAttribute("aria-pressed", other === name);
+    return button;
+  }));
+  $("name").textContent = name;
+  $("name").style.setProperty("--mark", PATTERN_COLOURS[name] || "#888");
+  $("about").textContent = data.about[name];
+  // For each band of levels: which of its charts, and which spot in it.
+  shown = data.examples[name].map(() => ({ chart: 0, spot: 0 }));
+  $("cards").replaceChildren(...data.levels.map(([low, high], band) => {
+    const card = make("div", { className: "card" });
+    fill(card, band);
+    return card;
+  }));
+}
+
+// The spots in a chart where it has the pattern, those overlapping the fewest others first.
+function spotsOf(chart) {
+  const marks = chart.marks || [];
+  return marks.filter(([other]) => other === name)
+    .map(mark => [mark, marks.filter(o => o !== mark && o[1] <= mark[2] && o[2] >= mark[1])])
+    .sort((a, b) => a[1].length - b[1].length || a[0][1] - b[0][1]);
+}
+
+async function fill(card, band) {
+  const [low, high] = data.levels[band], charts = data.examples[name][band], at = shown[band], wanted = name;
+  const levels = make("div", { className: "levels", textContent: `Levels ${low}–${high}` });
+  const say = text => card.replaceChildren(make("div", { className: "info" }, levels, make("p", { className: "note" }, text)));
+  if (!charts.length) return say("No chart at these levels has it.");
+  const [id, title, difficulty, level, played] = charts[at.chart];
+  if (!notes.has(id)) say("Loading…");
+  const file = await notesOf(id);
+  if (wanted !== name || shown[band] !== at) return;  // another pattern or chart was picked meanwhile
+  const chart = file?.charts.find(c => c.style === "Single" && c.difficulty === difficulty);
+  const spots = chart ? spotsOf(chart) : [];
+  if (!spots.length) return say(`Couldn't find it in ${title}.`);
+  const [mark, others] = spots[at.spot % spots.length];
+  const [, from, to] = mark;
+  const start = Math.max(0, Math.floor(from / UNITS) * UNITS - AROUND);
+  const end = Math.min(Math.floor(to / UNITS) * UNITS + UNITS + AROUND, start + LONGEST);
+  const steps = chartSteps({ ...chart, marks: [mark] });
+  const bpm = [...chart.bpms].reverse().find(([change]) => change <= from)?.[1];
+  // Arrows a little bigger than the song page's, so the feet read easily.
+  const size = Math.round(parseFloat(getComputedStyle(document.body).fontSize) * 1.7);
+  const picture = make("div", { className: "picture" });
+  // The BPM in effect at the start is named there, as the viewer does at a chart's first step.
+  picture.innerHTML = stepColumn({ ...steps, first: start }, start, end, size, spacing,
+                                 { feet: true, patterns: new Set([name]), colours });
+  const turn = (what, count) => make("button", {
+    type: "button", textContent: what === "spot" ? `Next spot (${at.spot % spots.length + 1} of ${spots.length})`
+      : `Another chart (${at.chart + 1} of ${count})`,
+    onclick: () => {
+      shown[band] = what === "spot" ? { ...at, spot: at.spot + 1 } : { chart: (at.chart + 1) % count, spot: 0 };
+      fill(card, band);
+    },
+  });
+  const link = `index.html?id=${id}&at=${from}&show=${encodeURIComponent(name)}#Single-${difficulty}`;
+  // The buttons come before the picture, so they stay put as the pictures change.
+  card.replaceChildren(make("div", { className: "info" }, levels,
+    make("a", { className: "song", href: link, textContent: title }),
+    make("span", { className: `chart ${difficulty}` }, `${difficulty} ${level}`, played ? " · played" : ""),
+    make("span", { className: "where" }, `${where(from)} to ${where(to)}${bpm ? ` · ${Number(bpm.toFixed(1))} BPM` : ""}`
+      + (to > end ? ` (cut short)` : "")),
+    ...(others.length ? [make("span", { className: "also" }, `Also here: ${[...new Set(others.map(([o]) => o))].join(", ")}`)] : []),
+    make("div", { className: "buttons" }, ...(spots.length > 1 ? [turn("spot")] : []),
+         ...(charts.length > 1 ? [turn("chart", charts.length)] : []))), picture);
+}
+</script>
+<script src="examples.js"></script>
+</body>
+</html>

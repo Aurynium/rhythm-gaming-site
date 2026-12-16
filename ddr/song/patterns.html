@@ -17,6 +17,7 @@
   input, select, button { font: inherit; padding: .25em .4em; border: 1px solid #8888; border-radius: .3em;
     background: Canvas; color: CanvasText; }
   input[type=number] { width: 4.5em; }
+  .examples { padding: .3em 0; }
   #difficulties { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: center; }
   #difficulties label { flex-direction: row; align-items: center; font-weight: bold; color: var(--diff); }
   .BEGINNER { --diff: #2aa3d0; } .BASIC { --diff: #b88f00; } .DIFFICULT { --diff: #d2382f; }
@@ -44,6 +45,7 @@
 <form id="filters" onsubmit="return false">
   <label>Song or artist <input id="text" type="search"></label>
   <label>Pattern <select id="pattern"><option value="">Any</option></select></label>
+  <a id="examples" class="examples" href="examples.html">Examples</a>
   <label>At least <input id="least" type="number" min="1" value="1"></label>
   <label>Level from <input id="low" type="number" min="1" max="19" value="1"></label>
   <label>to <input id="high" type="number" min="1" max="19" value="19"></label>
@@ -75,17 +77,22 @@ const make = (tag, props = {}, ...children) => {
 };
 const DIFFICULTIES = ["BEGINNER", "BASIC", "DIFFICULT", "EXPERT", "CHALLENGE"];
 const PAGE = 100;
-let data = null, shown = PAGE;
+const FIELDS = ["text", "pattern", "least", "low", "high", "sort"];
+let data = null, shown = PAGE, DEFAULTS = {};
+const examplesOf = name => `examples.html${name ? `#${encodeURIComponent(name)}` : ""}`;
 
 window.showCharts = loaded => {
   data = loaded;
   for (const name of data.patterns) $("pattern").append(make("option", { value: name, textContent: name }));
   $("difficulties").replaceChildren(...DIFFICULTIES.map(name =>
     make("label", { className: name }, make("input", { type: "checkbox", value: name, checked: true }), name)));
-  $("about").replaceChildren(...data.patterns.flatMap(name => [make("dt", {}, name), make("dd", {}, data.about[name])]));
-  // The choices are kept in the address, so a search can be bookmarked or sent.
+  $("about").replaceChildren(...data.patterns.flatMap(name => [make("dt", {}, name),
+    make("dd", {}, `${data.about[name]} `, make("a", { href: examplesOf(name), textContent: "Examples" }))]));
+  // The choices are kept in the address, so a search can be bookmarked or sent: only those
+  // changed from the form's own, so a link stays short and says just what the search is.
+  DEFAULTS = Object.fromEntries(FIELDS.map(id => [id, $(id).value]));
   const saved = new URLSearchParams(location.hash.slice(1));
-  for (const id of ["text", "pattern", "least", "low", "high", "sort"]) if (saved.has(id)) $(id).value = saved.get(id);
+  for (const id of FIELDS) if (saved.has(id)) $(id).value = saved.get(id);
   if (saved.has("diff")) {
     const on = saved.get("diff").split(",");
     $("difficulties").querySelectorAll("input").forEach(box => { box.checked = on.includes(box.value); });
@@ -102,8 +109,11 @@ function draw() {
   const low = Number($("low").value) || 1, high = Number($("high").value) || 19;
   const on = [...$("difficulties").querySelectorAll("input:checked")].map(box => box.value);
   const sort = $("sort").value;
-  history.replaceState(null, "", "#" + new URLSearchParams({ text: $("text").value, pattern: $("pattern").value, least,
-    low, high, sort, diff: on.join(",") }));
+  const choices = new URLSearchParams();
+  for (const id of FIELDS) if ($(id).value !== DEFAULTS[id]) choices.set(id, $(id).value);
+  if (on.length < DIFFICULTIES.length) choices.set("diff", on.join(","));
+  const hash = choices.toString();
+  history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search);
 
   const total = found => Object.values(found).reduce((sum, [count]) => sum + count, 0);
   const of = chart => pattern < 0 ? [total(chart[6]), 0, 0, ""] : chart[6][pattern] || [0, 0, 0, ""];
@@ -122,6 +132,8 @@ function draw() {
   rows.sort((a, b) => key(a) - key(b) || a[1].localeCompare(b[1]) || DIFFICULTIES.indexOf(a[3]) - DIFFICULTIES.indexOf(b[3]));
 
   $("what").textContent = pattern < 0 ? "Patterns" : data.patterns[pattern];
+  $("examples").href = examplesOf(data.patterns[pattern]);
+  $("examples").textContent = pattern < 0 ? "Examples of each" : `Examples of ${data.patterns[pattern]}`;
   $("count").textContent = `${rows.length.toLocaleString("en-US")} charts`;
   $("results").replaceChildren(...rows.slice(0, shown).map(chart => {
     const [id, title, artist, difficulty, level, steps, found] = chart;
