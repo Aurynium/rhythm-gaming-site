@@ -242,17 +242,18 @@ window.showSong = song => {
         toggle(`${name} ${counts[name]}`, shown.patterns.has(name), PATTERN_COLOURS[name],
                () => shown.patterns.has(name) ? shown.patterns.delete(name) : shown.patterns.add(name))));
     const drawn = steps && chartSteps(steps);
-    // The legend names only what the chart has: its kinds of note, freezes, rolls and shocks.
+    // The legend names only what the chart has: its kinds of note, freezes, rolls and shocks, BPM changes and stops.
     const colours = COLOURINGS[colouring];
     const kinds = new Set((drawn?.rows || []).filter(([, notes]) => /[124]/.test(notes)).map(([at]) => noteKind(at, colours)));
     const has = pattern => (drawn?.rows || []).some(([, notes]) => pattern.test(notes));
     $("legend").replaceChildren(...[...colours.map(([, colour, name], kind) => [kinds.has(kind), colour, name]),
       [has(/2/), "#4cbb5a", "freeze"], [has(/4/), "#d98b3a", "roll"], [has(/M/), "#8fdcff", "shock"],
+      [drawn, "#2e9b46", "BPM"], [drawn?.chart.stops.length, "#d2382f", "stop (its length)"],
       [shown.combo && drawn?.total >= 100, COMBO, `each 100 combo (${drawn?.total.toLocaleString("en-US")} in all)`]]
       .filter(([on]) => on).map(([, colour, name]) => make("span", {}, make("i", { style: `background:${colour}` }), name)));
     $("steps-note").textContent = !steps ? "Your library's simfile has no such chart."
       : (large ? "Measure numbers and BPM changes beside the map." : "Measure numbers on the left; BPM changes and stops on the right.")
-        + " The combo counts each step once (a jump too), each freeze arrow again as it ends, and each row of shock arrows."
+        + " The combo counts each step once (a jump too), each freeze arrow again as it ends (two that start and end together once), and each row of shock arrows."
         + (steps.feet ? " Feet and patterns are a first pass, worked out from the arrows: switch one on to see where it is." : "")
         + (steps.feet && large ? " Each pattern switched on is labelled beside the map: point at or tap a label to light it up." : "");
     const font = parseFloat(getComputedStyle(document.body).fontSize);

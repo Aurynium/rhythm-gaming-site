@@ -54,7 +54,8 @@ function stepRows(text, panels) {
 // A chart's steps ready to draw: its rows [at, notes], the feet on each row's arrows,
 // its freezes [panel, from, to, roll], the measure its steps start in and where they end,
 // and the combo: total, and [at, combo] each 100. The combo counts each step (a jump once),
-// each freeze arrow as it ends (its O.K.) and each row of shock arrows.
+// each freeze arrow as it ends (its O.K.; two that start and end together count once, as in
+// DDR since SuperNOVA2) and each row of shock arrows.
 function chartSteps(chart) {
   const panels = chart.style === "Double" ? 8 : 4;
   const rows = stepRows(chart.rows, panels);
@@ -71,8 +72,9 @@ function chartSteps(chart) {
   const last = Math.max(0, ...rows.map(([at]) => at), ...freezes.map(f => f[2]));
   // Drawing starts at the first step's measure, not with the empty ones before it.
   const first = rows.length ? Math.floor(rows[0][0] / MEASURE) * MEASURE : 0;
+  const okays = new Map(freezes.map(([, from, to]) => [`${from} ${to}`, to]));
   const counted = [...rows.filter(([, notes]) => /[124]/.test(notes) || /^M+$/.test(notes)).map(([at]) => at),
-                   ...freezes.map(f => f[2])].sort((a, b) => a - b);
+                   ...okays.values()].sort((a, b) => a - b);
   const combos = counted.map((at, n) => [at, n + 1]).filter(([, combo]) => combo % 100 === 0);
   return { chart, panels, rows, rowFeet, freezes, first, last, combos, total: counted.length };
 }
@@ -87,8 +89,8 @@ function chartSteps(chart) {
 function stepParts(steps, start, end, g, show) {
   const { chart, panels, rows, rowFeet, freezes, first } = steps, { x0, lane, size, y } = g;
   const right = x0 + panels * lane, x = panel => x0 + (panel + .5) * lane, colours = show.colours || COLOURINGS.NOTE;
-  const label = ([at, text, colour], [tx, anchor, font], bold = "") =>
-    `<text x="${tx}" y="${y(at) + font * .33}" font-size="${font}" text-anchor="${anchor}" fill="${colour}"${bold}>${text}</text>`;
+  const label = ([at, text, colour], [tx, anchor, font], bold = "", middle = y(at)) =>
+    `<text x="${tx}" y="${middle + font * .33}" font-size="${font}" text-anchor="${anchor}" fill="${colour}"${bold}>${text}</text>`;
   const parts = [`<rect x="${x0}" y="${y(start)}" width="${right - x0}" height="${y(end) - y(start)}" fill="#8881"/>`];
   if (panels === 8) parts.push(`<line x1="${x0 + 4 * lane}" x2="${x0 + 4 * lane}" y1="${y(start)}" y2="${y(end)}" stroke="currentColor" stroke-opacity=".3"/>`);
   for (let at = start; at <= end; at += UNITS) {
@@ -127,20 +129,31 @@ function stepParts(steps, start, end, g, show) {
   const bpms = chart.bpms.map(([at, bpm]) => [Math.max(at, first), bpm])
     .filter(([at], n, all) => !(n + 1 < all.length && all[n + 1][0] <= first));
   const marks = [...bpms.map(([at, bpm]) => [at, `${Number(bpm.toFixed(1))}`, "#2e9b46"]),
-                 ...chart.stops.map(([at, seconds]) => [at, `stop ${Number(seconds.toFixed(3))}s`, "#d2382f"])];
-  for (const mark of marks) {
-    const [at, , colour] = mark;
+                 ...chart.stops.map(([at, seconds]) => [at, (g.stop || (s => `stop ${s}s`))(Number(seconds.toFixed(3))), "#d2382f"])];
+  const labels = [];
+  for (const [at, text, colour] of marks) {
     if (at < start || at >= end) continue;
-    parts.push(`<line x1="${g.tempoLine[0]}" x2="${g.tempoLine[1]}" y1="${y(at)}" y2="${y(at)}" stroke="${colour}" stroke-width="1.5" stroke-dasharray="4 3"/>`,
-               label(mark, g.tempo, ' font-weight="bold"'));
+    parts.push(`<line x1="${g.tempoLine[0]}" x2="${g.tempoLine[1]}" y1="${y(at)}" y2="${y(at)}" stroke="${colour}" stroke-width="1.5" stroke-dasharray="4 3"/>`);
+    labels.push({ mark: [at, text, colour], style: ' font-weight="bold"', middle: y(at) });
   }
-  if (show.combo) {
-    for (const [at, combo] of steps.combos) {
-      if (at < start || at >= end) continue;
-      parts.push(`<line x1="${x0}" x2="${right + 3}" y1="${y(at)}" y2="${y(at)}" stroke="${COMBO}" stroke-opacity=".6"/>`,
-                 label([at, g.combo(combo), COMBO], g.tempo, ' font-style="italic"'));
+  for (const [at, combo] of show.combo ? steps.combos : []) {
+    if (at < start || at >= end) continue;
+    parts.push(`<line x1="${x0}" x2="${right + 3}" y1="${y(at)}" y2="${y(at)}" stroke="${COMBO}" stroke-opacity=".6"/>`);
+    labels.push({ mark: [at, g.combo(combo), COMBO], style: ' font-style="italic"', middle: y(at) });
+  }
+  // Labels that would overlap (a BPM change and a stop on one row) are stacked, a line apart,
+  // centred on their rows, merging stacks until none overlap; on one row, BPM above stop above combo.
+  const line = g.tempo[2] * 1.15, stacks = [];
+  const place = stack => Object.assign(stack, { top: stack.sum / stack.labels.length - (stack.labels.length - 1) * line / 2 });
+  for (const item of labels.sort((a, b) => a.middle - b.middle)) {
+    let stack = place({ labels: [item], sum: item.middle });
+    while (stacks.length && stacks.at(-1).top + stacks.at(-1).labels.length * line > stack.top) {
+      const before = stacks.pop();
+      stack = place({ labels: [...before.labels, ...stack.labels], sum: before.sum + stack.sum });
     }
+    stacks.push(stack);
   }
+  for (const stack of stacks) stack.labels.forEach((item, n) => parts.push(label(item.mark, g.tempo, item.style, stack.top + n * line)));
   return parts;
 }
 
@@ -160,7 +173,7 @@ function stepColumn(steps, start, end, size, spacing, show = {}) {
   const width = left + lanes + size * 1.9, height = (end - start) * unit + 2 * pad;
   const g = { x0: left, lane: size, size, y: at => pad + (at - start) * unit,
               numbers: [left - 4, "end", size * .5], tempo: [left + lanes + 5, "start", size * .46], tempoLine: [left, left + lanes + 3],
-              combo: combo => `${combo}` };
+              combo: combo => `${combo}`, stop: seconds => `${seconds}s` };  // a stop's length alone, to fit beside the lanes
   return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${start % MEASURE || end % MEASURE ? `${where(start)} to ${where(end)}` : `Measures ${start / MEASURE + 1} to ${end / MEASURE}`}">${stepParts(steps, start, end, g, show).join("")}</svg>`;
 }
 
