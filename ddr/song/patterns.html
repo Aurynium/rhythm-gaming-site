@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patterns - DDR</title>
+<style>
+  :root { color-scheme: light dark; }
+  html { font-size: clamp(14px, 0.25vw + 10px, 17px); }
+  body { font: 1rem system-ui, sans-serif; margin: 0 auto; padding: 1em; max-width: 60em; box-sizing: border-box; }
+  a { color: inherit; text-underline-offset: .15em; }
+  nav a { margin-right: 1.2em; }
+  h1 { margin: .5em 0 .3em; font-size: 1.8em; }
+  .note { opacity: .7; }
+  form { display: flex; flex-wrap: wrap; gap: .6em 1.2em; align-items: end; margin: .8em 0; }
+  label { display: flex; flex-direction: column; gap: .2em; font-size: .9em; }
+  input, select, button { font: inherit; padding: .25em .4em; border: 1px solid #8888; border-radius: .3em;
+    background: Canvas; color: CanvasText; }
+  input[type=number] { width: 4.5em; }
+  #difficulties { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: center; }
+  #difficulties label { flex-direction: row; align-items: center; font-weight: bold; color: var(--diff); }
+  .BEGINNER { --diff: #2aa3d0; } .BASIC { --diff: #b88f00; } .DIFFICULT { --diff: #d2382f; }
+  .EXPERT { --diff: #2e9b46; } .CHALLENGE { --diff: #a046c4; }
+  table { border-collapse: collapse; width: 100%; margin: .6em 0; }
+  th, td { text-align: left; padding: .35em .6em .35em 0; border-bottom: 1px solid #8884; vertical-align: top; }
+  th { font-size: .9em; }
+  .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .chart { font-weight: bold; color: var(--diff); white-space: nowrap; }
+  .song a { font-weight: bold; overflow-wrap: anywhere; }
+  .artist { display: block; opacity: .75; font-size: .9em; overflow-wrap: anywhere; }
+  .spread { display: inline-flex; align-items: flex-end; gap: 1px; height: 1.2em; vertical-align: middle; }
+  .spread i { width: .45em; background: currentColor; opacity: .7; min-height: 1px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .3em 1em; font-size: .95em; }
+  dd { margin: 0; }
+  /* On a phone the spread and bursts columns give way. */
+  @media (max-width: 560px) { .wide { display: none; } }
+</style>
+</head>
+<body>
+<nav><a href="../">&larr; DDR songs</a><a href="next.html">Play next</a></nav>
+<h1>Patterns</h1>
+<p class="note">Every SINGLE chart in your library, by the patterns a first pass finds in it (see the
+  list below). Pick a pattern to find the charts with the most of it, or with it in bursts.</p>
+<form id="filters" onsubmit="return false">
+  <label>Song or artist <input id="text" type="search"></label>
+  <label>Pattern <select id="pattern"><option value="">Any</option></select></label>
+  <label>At least <input id="least" type="number" min="1" value="1"></label>
+  <label>Level from <input id="low" type="number" min="1" max="19" value="1"></label>
+  <label>to <input id="high" type="number" min="1" max="19" value="19"></label>
+  <label>Sort by <select id="sort">
+    <option value="count">Most of the pattern</option>
+    <option value="rate">Most per 100 steps</option>
+    <option value="burst">Biggest burst</option>
+    <option value="level">Level</option>
+    <option value="title">Title</option>
+  </select></label>
+  <div id="difficulties"></div>
+</form>
+<p id="count" class="note"></p>
+<table>
+  <thead><tr><th>Song</th><th>Chart</th><th id="what" class="n">Patterns</th><th class="n wide">Bursts</th><th class="wide">Spread</th></tr></thead>
+  <tbody id="results"></tbody>
+</table>
+<button id="more" type="button" hidden>Show more</button>
+<h2>What each pattern is</h2>
+<dl id="about"></dl>
+<p class="note">A burst is a cluster: each one within 8 beats of the last. Spread is how many start in each
+  tenth of the chart, first step to last.</p>
+<script>
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}, ...children) => {
+  const element = Object.assign(document.createElement(tag), props);
+  element.append(...children);
+  return element;
+};
+const DIFFICULTIES = ["BEGINNER", "BASIC", "DIFFICULT", "EXPERT", "CHALLENGE"];
+const PAGE = 100;
+let data = null, shown = PAGE;
+
+window.showCharts = loaded => {
+  data = loaded;
+  for (const name of data.patterns) $("pattern").append(make("option", { value: name, textContent: name }));
+  $("difficulties").replaceChildren(...DIFFICULTIES.map(name =>
+    make("label", { className: name }, make("input", { type: "checkbox", value: name, checked: true }), name)));
+  $("about").replaceChildren(...data.patterns.flatMap(name => [make("dt", {}, name), make("dd", {}, data.about[name])]));
+  // The choices are kept in the address, so a search can be bookmarked or sent.
+  const saved = new URLSearchParams(location.hash.slice(1));
+  for (const id of ["text", "pattern", "least", "low", "high", "sort"]) if (saved.has(id)) $(id).value = saved.get(id);
+  if (saved.has("diff")) {
+    const on = saved.get("diff").split(",");
+    $("difficulties").querySelectorAll("input").forEach(box => { box.checked = on.includes(box.value); });
+  }
+  $("filters").addEventListener("input", () => { shown = PAGE; draw(); });
+  $("more").onclick = () => { shown += PAGE; draw(); };
+  draw();
+};
+
+function draw() {
+  const text = $("text").value.trim().toLowerCase();
+  const pattern = data.patterns.indexOf($("pattern").value);
+  const least = Math.max(1, Number($("least").value) || 1);
+  const low = Number($("low").value) || 1, high = Number($("high").value) || 19;
+  const on = [...$("difficulties").querySelectorAll("input:checked")].map(box => box.value);
+  const sort = $("sort").value;
+  history.replaceState(null, "", "#" + new URLSearchParams({ text: $("text").value, pattern: $("pattern").value, least,
+    low, high, sort, diff: on.join(",") }));
+
+  const total = found => Object.values(found).reduce((sum, [count]) => sum + count, 0);
+  const of = chart => pattern < 0 ? [total(chart[6]), 0, 0, ""] : chart[6][pattern] || [0, 0, 0, ""];
+  const rows = data.charts.filter(chart => {
+    const level = Number(chart[4]) || 0;
+    return on.includes(chart[3]) && level >= low && level <= high && of(chart)[0] >= (pattern < 0 ? 0 : least)
+      && (!text || `${chart[1]} ${chart[2]}`.toLowerCase().includes(text));
+  });
+  const key = {
+    count: chart => -of(chart)[0],
+    rate: chart => -of(chart)[0] / Math.max(1, chart[5]),
+    burst: chart => -of(chart)[2],
+    level: chart => Number(chart[4]) || 0,
+    title: () => 0,
+  }[sort];
+  rows.sort((a, b) => key(a) - key(b) || a[1].localeCompare(b[1]) || DIFFICULTIES.indexOf(a[3]) - DIFFICULTIES.indexOf(b[3]));
+
+  $("what").textContent = pattern < 0 ? "Patterns" : data.patterns[pattern];
+  $("count").textContent = `${rows.length.toLocaleString("en-US")} charts`;
+  $("results").replaceChildren(...rows.slice(0, shown).map(chart => {
+    const [id, title, artist, difficulty, level, steps, found] = chart;
+    const [count, bursts, most, spread] = of(chart);
+    const top = Object.entries(found).sort((a, b) => b[1][0] - a[1][0]).slice(0, 3)
+      .map(([n, [c]]) => `${data.patterns[n]} ${c}`).join(", ");
+    return make("tr", {},
+      make("td", { className: "song" }, make("a", { href: `index.html?id=${id}#Single-${difficulty}`, textContent: title }),
+           make("span", { className: "artist", textContent: artist })),
+      make("td", { className: `chart ${difficulty}` }, `${difficulty} ${level}`),
+      make("td", { className: pattern < 0 ? "" : "n" }, pattern < 0 ? top || "–"
+        : `${count} (${(100 * count / Math.max(1, steps)).toFixed(1)}/100 steps)`),
+      make("td", { className: "n wide" }, pattern < 0 || !count ? "" : `${bursts}${most > 1 ? `, most ${most}` : ""}`),
+      make("td", { className: "wide" }, pattern < 0 || !spread ? ""
+        : make("span", { className: "spread", title: spread },
+               ...[...spread].map(d => make("i", { style: `height:${Number(d) / Math.max(...spread) * 100}%` })))));
+  }));
+  $("more").hidden = rows.length <= shown;
+}
+</script>
+<script src="charts.js"></script>
+</body>
+</html>

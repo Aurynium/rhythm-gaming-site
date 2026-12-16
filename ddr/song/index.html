@@ -10,8 +10,8 @@
   html { font-size: clamp(14px, 0.25vw + 10px, 17px); }
   body { font: 1rem system-ui, sans-serif; margin: 0 auto; padding: 1em; max-width: 46em; box-sizing: border-box; }
   a { color: inherit; text-underline-offset: .15em; }
-  #back, #to-next { display: inline-block; margin-bottom: .8em; }
-  #to-next { margin-left: 1.2em; }
+  #back, .to { display: inline-block; margin-bottom: .8em; }
+  .to { margin-left: 1.2em; }
   .next-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4em .8em; margin: .6em 0; }
   .next-row button { font: inherit; padding: .3em .8em; border: 1px solid var(--diff); border-radius: .3em;
     background: Canvas; color: CanvasText; cursor: pointer; }
@@ -48,13 +48,21 @@
   tr.now td { font-weight: bold; }
   .note { opacity: .7; }
   #missing { margin-top: 2em; }
+  #steps { margin-top: 2em; }
+  #viewer { display: flex; flex-wrap: wrap; gap: 1em .6em; margin-top: .8em; }
+  #viewer svg { overflow: visible; }
+  #spacing button[aria-pressed="true"], #shown button[aria-pressed="true"] { background: CanvasText; color: Canvas; }
+  #shown button { border-left: .35em solid var(--mark, #888); }
+  .patterns { margin: .4em 0; }
+  #legend { display: flex; flex-wrap: wrap; gap: .2em .9em; font-size: .9em; margin: .3em 0; }
+  #legend i { display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin-right: .3em; vertical-align: -.05em; }
   #history { margin-top: 2em; }
   #history ul { margin: 0; padding-left: 1.2em; }
   #history li { margin: .3em 0; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
-<a id="back" href="../">&larr; DDR songs</a><a id="to-next" href="next.html">Play next</a>
+<a id="back" href="../">&larr; DDR songs</a><a class="to" href="next.html">Play next</a><a class="to" href="patterns.html">Patterns</a>
 <main id="song" hidden>
   <h1 id="title"></h1>
   <p id="artist"></p>
@@ -64,6 +72,14 @@
     <div id="styles" class="row" role="group" aria-label="Style"></div>
     <div id="difficulties" class="row" role="group" aria-label="Difficulty"></div>
     <div id="chart"></div>
+  </section>
+  <section id="steps" hidden>
+    <h2>Steps</h2>
+    <div id="spacing" class="row" role="group" aria-label="Spacing"></div>
+    <div id="shown" class="row" role="group" aria-label="Show"></div>
+    <div id="legend"></div>
+    <p class="note" id="steps-note"></p>
+    <div id="viewer"></div>
   </section>
   <section id="history" hidden>
     <h2>History</h2>
@@ -86,6 +102,103 @@ const make = (tag, props = {}, ...children) => {
 const number = text => (text === "" || text == null ? "" : Number(text).toLocaleString("en-US"));
 const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 const stat = (name, value) => make("div", {}, make("small", {}, name), make("b", {}, value || "–"));
+
+// The chart viewer. Rows come in 48ths of a beat (see simfile.viewer_data); a column holds
+// MEASURES measures, and a beat is the spacing chosen times an arrow's width tall. Arrows are
+// coloured by where they fall in the beat, as in DDR (4ths red, 8ths blue, 16ths yellow),
+// with StepMania's colours for the rest.
+const UNITS = 48, MEASURE = 4 * UNITS, MEASURES = 4;
+const NOTE_COLOURS = [[48, "#e8413c", "4th"], [24, "#3a7ee8", "8th"], [16, "#9b59d9", "12th"], [12, "#e8c21f", "16th"],
+  [8, "#e86bb5", "24th"], [6, "#f08a24", "32nd"], [4, "#2fbfcf", "48th"], [3, "#45b649", "64th"]];
+const noteColour = at => (NOTE_COLOURS.find(([unit]) => at % unit === 0) || [0, "#999"])[1];
+const SPACINGS = { Compact: 1.25, Normal: 2, Wide: 3.5 };
+// Each pattern's colour where the viewer shows it (see patterns.PATTERNS).
+const PATTERN_COLOURS = { crossover: "#ff7f0e", spin: "#d62728", footswitch: "#9467bd", jack: "#8c564b",
+  drill: "#e377c2", candle: "#17becf", gallop: "#bcbd22", staircase: "#2ca02c", bracket: "#7f7f7f",
+  "freeze steps": "#1f77b4", "16th run": "#ff9896" };
+const TURN = [-90, 180, 0, 90];  // left, down, up, right: how far the up arrow turns
+const ARROW = "M0,-.44L.44,0L.17,0L.17,.44L-.17,.44L-.17,0L-.44,0Z";
+
+function stepRows(text, panels) {
+  let at = 0;
+  return text ? text.split(",").map(item => {
+    at += parseInt(item.slice(0, item.length - panels), 36) || 0;
+    return [at, item.slice(-panels)];
+  }) : [];
+}
+
+// The chart as SVG columns (strings), size pixels an arrow, spacing arrows a beat; with
+// show.feet, each arrow's foot, and the patterns named in show.patterns marked.
+function stepColumns(chart, size, spacing, show = {}) {
+  const panels = chart.style === "Double" ? 8 : 4;
+  const rows = stepRows(chart.rows, panels);
+  // The feet on each row's arrows, in order, for rows with a step (see patterns.viewer_marks).
+  const feet = (chart.feet || "").split(",");
+  let stepNumber = 0;
+  const rowFeet = rows.map(([, notes]) => /[124]/.test(notes) ? feet[stepNumber++] || "" : "");
+  const freezes = [];
+  rows.forEach(([at, notes], n) => [...notes].forEach((note, panel) => {
+    if (note !== "2" && note !== "4") return;
+    const tail = rows.slice(n + 1).find(([, later]) => later[panel] === "3");
+    freezes.push([panel, at, tail ? tail[0] : at, note === "4"]);
+  }));
+  const last = Math.max(0, ...rows.map(([at]) => at), ...freezes.map(f => f[2]));
+  // Columns start at the first step's measure, not with the empty ones before it.
+  const first = rows.length ? Math.floor(rows[0][0] / MEASURE) * MEASURE : 0;
+  const unit = size * spacing / UNITS, left = size * 1.1, right = size * 1.9, pad = size * .6;
+  const width = left + panels * size + right, height = MEASURES * MEASURE * unit + 2 * pad;
+  const columns = [];
+  for (let start = first; start <= last; start += MEASURES * MEASURE) {
+    const end = start + MEASURES * MEASURE, y = at => pad + (at - start) * unit, x = panel => left + (panel + .5) * size;
+    const parts = [`<rect x="${left}" y="${pad}" width="${panels * size}" height="${height - 2 * pad}" fill="#8881"/>`];
+    if (panels === 8) parts.push(`<line x1="${left + 4 * size}" x2="${left + 4 * size}" y1="${pad}" y2="${height - pad}" stroke="currentColor" stroke-opacity=".3"/>`);
+    for (let at = start; at <= end; at += UNITS) {
+      const measure = at % MEASURE === 0;
+      parts.push(`<line x1="${left}" x2="${left + panels * size}" y1="${y(at)}" y2="${y(at)}" stroke="currentColor" stroke-opacity="${measure ? .5 : .15}"/>`);
+      if (measure && at < end) parts.push(`<text x="${left - 4}" y="${y(at) + size * .15}" font-size="${size * .5}" text-anchor="end" fill="currentColor" opacity=".6">${at / MEASURE + 1}</text>`);
+    }
+    for (const [name, from, to] of chart.marks || []) {
+      if (!show.patterns?.has(name) || to < start || from >= end) continue;
+      const top = y(Math.max(from, start)) - size * .5, bottom = y(Math.min(to, end)) + size * .5;
+      parts.push(`<rect x="${left - 3}" y="${top}" width="${panels * size + 6}" height="${bottom - top}" rx="${size * .2}" fill="${PATTERN_COLOURS[name] || "#888"}" fill-opacity=".28"><title>${name}</title></rect>`);
+    }
+    for (const [panel, from, to, roll] of freezes) {
+      if (to < start || from >= end) continue;
+      const top = y(Math.max(from, start)), bottom = y(Math.min(to, end));
+      parts.push(`<rect x="${x(panel) - size * .28}" y="${top}" width="${size * .56}" height="${Math.max(0, bottom - top)}" rx="${size * .1}" fill="${roll ? "#d98b3a" : "#4cbb5a"}" fill-opacity=".55"/>`);
+    }
+    rows.forEach(([at, notes], n) => {
+      if (at < start || at >= end) return;
+      if (notes.split("").every(note => note === "M")) {  // a row of shock arrows
+        parts.push(`<rect x="${left + size * .05}" y="${y(at) - size * .17}" width="${panels * size - size * .1}" height="${size * .34}" rx="${size * .17}" fill="#8fdcff" stroke="#1d8fc4"/>`);
+        return;
+      }
+      let pressed = 0;
+      [...notes].forEach((note, panel) => {
+        if (note === "M") parts.push(`<circle cx="${x(panel)}" cy="${y(at)}" r="${size * .18}" fill="#888"/>`);
+        if (!"124".includes(note)) return;
+        parts.push(`<path d="${ARROW}" transform="translate(${x(panel)} ${y(at)}) rotate(${TURN[panel % 4]}) scale(${size * .92})" fill="${noteColour(at)}" stroke="#000a" stroke-width="${1 / size}"/>`);
+        const foot = rowFeet[n][pressed++];
+        if (show.feet && foot) {
+          parts.push(`<text x="${x(panel) + size * .36}" y="${y(at) + size * .46}" font-size="${size * .42}" font-weight="bold" fill="${foot === "L" ? "#1565c0" : "#c62828"}" stroke="Canvas" stroke-width="${size * .08}" paint-order="stroke">${foot}</text>`);
+        }
+      });
+    });
+    // BPM changes (green) and stops (red), named in the right margin.
+    // The first column names the BPM in effect when the steps begin.
+    const bpms = chart.bpms.map(([at, bpm]) => [Math.max(at, first), bpm])
+      .filter(([at], n, all) => !(n + 1 < all.length && all[n + 1][0] <= first));
+    const marks = [...bpms.map(([at, bpm]) => [at, `${Number(bpm.toFixed(1))}`, "#2e9b46"]),
+                   ...chart.stops.map(([at, seconds]) => [at, `stop ${Number(seconds.toFixed(3))}s`, "#d2382f"])];
+    for (const [at, label, colour] of marks) {
+      if (at < start || at >= end) continue;
+      parts.push(`<line x1="${left}" x2="${left + panels * size + 3}" y1="${y(at)}" y2="${y(at)}" stroke="${colour}" stroke-width="1.5" stroke-dasharray="4 3"/>`,
+                 `<text x="${left + panels * size + 5}" y="${y(at) + size * .15}" font-size="${size * .46}" fill="${colour}" font-weight="bold">${label}</text>`);
+    }
+    columns.push(`<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Measures ${start / MEASURE + 1} to ${end / MEASURE}">${parts.join("")}</svg>`);
+  }
+  return columns;
+}
 
 // The song's data file calls showSong with what its page shows (see songpage.py).
 window.showSong = song => {
@@ -127,6 +240,59 @@ window.showSong = song => {
     }
   });
 
+  // The steps of the song's charts (notes/<id>.js calls showNotes), for songs in the library.
+  let notes = null;
+  window.showNotes = data => {
+    notes = data;
+    draw();
+  };
+  if (song.have) document.head.append(make("script", { src: `notes/${song.id}.js` }));
+  let spacing = localStorage.getItem("viewer-spacing") || "Normal";
+  // What the viewer marks: the feet, and which patterns (kept for the next song).
+  const shown = { feet: localStorage.getItem("viewer-feet") === "1",
+                  patterns: new Set(JSON.parse(localStorage.getItem("viewer-patterns") || "[]")) };
+  const keepShown = () => {
+    localStorage.setItem("viewer-feet", shown.feet ? "1" : "");
+    localStorage.setItem("viewer-patterns", JSON.stringify([...shown.patterns]));
+  };
+  function drawSteps(chart) {
+    const steps = notes?.charts.find(c => c.style === chart.style && c.difficulty === chart.difficulty);
+    $("steps").hidden = !notes;
+    if (!notes) return;
+    $("spacing").replaceChildren(...Object.keys(SPACINGS).map(name => {
+      const button = make("button", { type: "button", textContent: name, onclick: () => {
+        spacing = name;
+        localStorage.setItem("viewer-spacing", name);
+        drawSteps(picked);
+      } });
+      button.setAttribute("aria-pressed", name === spacing);
+      return button;
+    }));
+    // A switch for the feet and for each pattern this chart has, with how many.
+    const toggle = (label, on, colour, flip) => {
+      const button = make("button", { type: "button", textContent: label, onclick: () => { flip(); keepShown(); drawSteps(picked); } });
+      button.setAttribute("aria-pressed", on);
+      if (colour) button.style.setProperty("--mark", colour);
+      return button;
+    };
+    const counts = {};
+    for (const [name] of steps?.marks || []) counts[name] = (counts[name] || 0) + 1;
+    $("shown").hidden = !steps?.feet;
+    $("shown").replaceChildren(...(steps?.feet ? [toggle("Feet", shown.feet, "", () => { shown.feet = !shown.feet; })] : []),
+      ...Object.keys(PATTERN_COLOURS).filter(name => counts[name]).map(name =>
+        toggle(`${name} ${counts[name]}`, shown.patterns.has(name), PATTERN_COLOURS[name],
+               () => shown.patterns.has(name) ? shown.patterns.delete(name) : shown.patterns.add(name))));
+    $("legend").replaceChildren(...NOTE_COLOURS.slice(0, 6).map(([, colour, name]) =>
+      make("span", {}, make("i", { style: `background:${colour}` }), name)),
+      make("span", {}, make("i", { style: "background:#4cbb5a" }), "freeze"),
+      make("span", {}, make("i", { style: "background:#8fdcff" }), "shock"));
+    $("steps-note").textContent = !steps ? "Your library's simfile has no such chart."
+      : "Measure numbers on the left; BPM changes and stops on the right." + (steps.feet
+        ? " Feet and patterns are a first pass, worked out from the arrows: switch one on to see where it is." : "");
+    const size = Math.round(parseFloat(getComputedStyle(document.body).fontSize) * 1.4);
+    $("viewer").innerHTML = steps ? stepColumns(steps, size, SPACINGS[spacing] || SPACINGS.Normal, shown).join("") : "";
+  }
+
   function draw() {
     $("styles").replaceChildren(...Object.keys(STYLES).map(name => make("button", {
       type: "button", textContent: name.toUpperCase(), disabled: !song.charts.some(c => c.style === name),
@@ -142,6 +308,7 @@ window.showSong = song => {
     }));
     $("chart").replaceChildren(...(picked ? chartView(picked) : [make("p", { className: "note" }, "No charts are known for this song.")]));
     $("chart").className = picked?.difficulty || "";
+    if (picked) drawSteps(picked);
   }
   function pick(chart) {
     picked = chart;
@@ -188,6 +355,11 @@ window.showSong = song => {
         stat("BPM", found.bpm), stat("Length", found.length ? clock(found.length) : ""),
         stat("Peak steps/s", found.peak ? found.peak.toFixed(1) : ""),
         stat("Longest 8ths", found.stream8 ? number(found.stream8) : ""), stat("Longest 16ths", found.stream16 ? number(found.stream16) : "")));
+    }
+    if (chart.patterns) {
+      const found = Object.entries(chart.patterns).filter(([, count]) => count);
+      parts.push(make("p", { className: "patterns" }, make("small", { className: "note" }, "Patterns (first pass): "),
+        found.length ? found.map(([name, count]) => `${name} ${count}`).join(" · ") : "none found"));
     }
     const best = chart.best;
     if (best) {
