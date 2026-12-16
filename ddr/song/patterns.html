@@ -33,6 +33,10 @@
   .spread i { width: .45em; background: currentColor; opacity: .7; min-height: 1px; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: .3em 1em; font-size: .95em; }
   dd { margin: 0; }
+  /* The sizing row (see sizeColumns) takes room across, none down, and shows nothing. */
+  #sizer td { padding-top: 0; padding-bottom: 0; border: 0; line-height: 0; visibility: hidden; }
+  #sizer .head { font-weight: bold; font-size: .9em; }
+  #sizer .spread { height: 0; }
   /* On a phone the spread and bursts columns give way. */
   @media (max-width: 560px) { .wide { display: none; } }
 </style>
@@ -62,6 +66,7 @@
 <table>
   <thead><tr><th>Song</th><th>Chart</th><th id="what" class="n">Patterns</th><th class="n wide">Bursts</th><th class="wide">Spread</th></tr></thead>
   <tbody id="results"></tbody>
+  <tbody id="sizer" aria-hidden="true"></tbody>
 </table>
 <button id="more" type="button" hidden>Show more</button>
 <h2>What each pattern is</h2>
@@ -80,6 +85,53 @@ const PAGE = 100;
 const FIELDS = ["text", "pattern", "least", "low", "high", "sort"];
 let data = null, shown = PAGE, DEFAULTS = {};
 const examplesOf = name => `examples.html${name ? `#${encodeURIComponent(name)}` : ""}`;
+// What a row's cells say: the chart's top three patterns (each kept on one line), how many of
+// one, and its bursts.
+const topOf = found => Object.entries(found).sort((a, b) => b[1][0] - a[1][0]).slice(0, 3)
+  .map(([n, [c]]) => `${data.patterns[n]} ${c}`.replaceAll(" ", "\u00a0")).join(", ");
+const countOf = (count, steps) => `${count} (${(100 * count / Math.max(1, steps)).toFixed(1)}/100 steps)`;
+const burstsOf = (bursts, most) => `${bursts}${most > 1 ? `, most ${most}` : ""}`;
+
+// Only some charts are drawn at a time, and the browser sizes the columns to the rows it has,
+// so a search or a pattern picked would resize them. As on the song table, a hidden row holds
+// what any row could ask of each column, whatever the pattern: its widest values (and those
+// with the widest part a line can't break), measured on a canvas, and each header it can have.
+// (A line breaks at a space but not a no-break space, which keeps a pattern with its count.)
+const SIZERS = 5;
+const BREAKS = /[ \t\n\-\/\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+/;
+function sizeColumns() {
+  const pen = document.createElement("canvas").getContext("2d");
+  const charts = data.charts, counts = charts.flatMap(chart => Object.values(chart[6]).map(found => [chart, found]));
+  // Each column: its cells' class, [tag, class, every value] for each kind of text in it, its headers.
+  const columns = [
+    ["song", [["a", "", charts.map(c => c[1])], ["span", "artist", charts.map(c => c[2])]], ["Song"]],
+    ["chart", [["span", "", charts.map(c => `${c[3]} ${c[4]}`)]], ["Chart"]],
+    ["", [["span", "", ["–", ...charts.map(c => topOf(c[6]))]], ["div", "n", counts.map(([c, [count]]) => countOf(count, c[5]))]],
+     ["Patterns", ...data.patterns]],
+    ["n wide", [["span", "", counts.map(([, [, bursts, most]]) => burstsOf(bursts, most))]], ["Bursts"]],
+    ["wide", [], ["Spread"]],
+  ];
+  const row = $("sizer").insertRow();
+  for (const [className, kinds, headers] of columns) {
+    const cell = row.insertCell();
+    cell.className = className;
+    for (const [tag, kind, all] of kinds) {
+      const sample = cell.appendChild(make("div")).appendChild(make(tag, { className: kind }));
+      const style = getComputedStyle(sample);
+      pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const values = [...new Set(all)];
+      const width = text => pen.measureText(text).width;
+      const unbroken = text => Math.max(0, ...text.split(BREAKS).map(width));
+      const widest = measure => values.map(v => [measure(v), v]).sort((a, b) => b[0] - a[0]).slice(0, SIZERS).map(p => p[1]);
+      sample.parentNode.remove();
+      for (const text of new Set([...widest(width), ...widest(unbroken)])) {
+        cell.appendChild(make("div")).appendChild(make(tag, { className: kind, textContent: text }));
+      }
+    }
+    if (className === "wide") cell.append(make("span", { className: "spread" }, ...Array.from({ length: 10 }, () => make("i"))));
+    for (const text of headers) cell.append(make("div", { className: "head", textContent: text }));
+  }
+}
 
 window.showCharts = loaded => {
   data = loaded;
@@ -99,6 +151,7 @@ window.showCharts = loaded => {
   }
   $("filters").addEventListener("input", () => { shown = PAGE; draw(); });
   $("more").onclick = () => { shown += PAGE; draw(); };
+  sizeColumns();
   draw();
 };
 
@@ -132,21 +185,20 @@ function draw() {
   rows.sort((a, b) => key(a) - key(b) || a[1].localeCompare(b[1]) || DIFFICULTIES.indexOf(a[3]) - DIFFICULTIES.indexOf(b[3]));
 
   $("what").textContent = pattern < 0 ? "Patterns" : data.patterns[pattern];
+  $("what").className = pattern < 0 ? "" : "n";  // over its cells: lists to the left, counts to the right
   $("examples").href = examplesOf(data.patterns[pattern]);
-  $("examples").textContent = pattern < 0 ? "Examples of each" : `Examples of ${data.patterns[pattern]}`;
+  // Its words stay the same, so the form doesn't move when a pattern is picked.
+  $("examples").title = pattern < 0 ? "Examples of each pattern" : `Examples of ${data.patterns[pattern]}`;
   $("count").textContent = `${rows.length.toLocaleString("en-US")} charts`;
   $("results").replaceChildren(...rows.slice(0, shown).map(chart => {
     const [id, title, artist, difficulty, level, steps, found] = chart;
     const [count, bursts, most, spread] = of(chart);
-    const top = Object.entries(found).sort((a, b) => b[1][0] - a[1][0]).slice(0, 3)
-      .map(([n, [c]]) => `${data.patterns[n]} ${c}`).join(", ");
     return make("tr", {},
       make("td", { className: "song" }, make("a", { href: `index.html?id=${id}#Single-${difficulty}`, textContent: title }),
            make("span", { className: "artist", textContent: artist })),
       make("td", { className: `chart ${difficulty}` }, `${difficulty} ${level}`),
-      make("td", { className: pattern < 0 ? "" : "n" }, pattern < 0 ? top || "–"
-        : `${count} (${(100 * count / Math.max(1, steps)).toFixed(1)}/100 steps)`),
-      make("td", { className: "n wide" }, pattern < 0 || !count ? "" : `${bursts}${most > 1 ? `, most ${most}` : ""}`),
+      make("td", { className: pattern < 0 ? "" : "n" }, pattern < 0 ? topOf(found) || "–" : countOf(count, steps)),
+      make("td", { className: "n wide" }, pattern < 0 || !count ? "" : burstsOf(bursts, most)),
       make("td", { className: "wide" }, pattern < 0 || !spread ? ""
         : make("span", { className: "spread", title: spread },
                ...[...spread].map(d => make("i", { style: `height:${Number(d) / Math.max(...spread) * 100}%` })))));
