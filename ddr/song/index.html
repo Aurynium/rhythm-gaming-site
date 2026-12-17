@@ -361,6 +361,10 @@ window.showSong = song => {
     if (best) {
       parts.push(make("h3", {}, "Your best"), make("div", { className: "best" }, stat("Best score", number(best.score)), stat("Rank", best.rank),
         stat("Flare", best.flare), stat("Flare skill", number(best.skill)), stat("Plays logged", String(chart.plays))));
+      if (best.from) {
+        parts.push(make("p", { className: "note" }, `${best.score ? "Flare" : "No play logged; flare"} from your e-amusement`
+          + ` flare skill page, saved ${best.from}.`));
+      }
     } else {
       parts.push(make("p", { className: "note" }, "Not played yet."));
     }
