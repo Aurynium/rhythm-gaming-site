@@ -51,6 +51,10 @@
   .note { opacity: .7; }
   #missing { margin-top: 2em; }
   #steps { margin-top: 2em; }
+  /* Hide or Show beside the Steps heading folds the viewer away; it starts shown. */
+  #steps h2 { display: flex; align-items: center; gap: .6em; }
+  #steps-toggle { margin-left: auto; font: inherit; font-size: 1rem; font-weight: normal; padding: .2em .8em;
+    border: 1px solid #8888; border-radius: .3em; background: Canvas; color: CanvasText; cursor: pointer; }
   #viewer { display: flex; flex-wrap: wrap; gap: 1em .6em; margin-top: .8em; }
   #viewer svg { overflow: visible; }
   #layout button[aria-pressed="true"], #spacing button[aria-pressed="true"], #colours button[aria-pressed="true"],
@@ -82,14 +86,16 @@
     <div id="chart"></div>
   </section>
   <section id="steps" hidden>
-    <h2>Steps</h2>
-    <div id="layout" class="row" role="group" aria-label="Layout"></div>
-    <div id="spacing" class="row" role="group" aria-label="Spacing"></div>
-    <div id="colours" class="row" role="group" aria-label="Arrow colours"></div>
-    <div id="shown" class="row" role="group" aria-label="Show"></div>
-    <div id="legend"></div>
-    <p class="note" id="steps-note"></p>
-    <div id="viewer"></div>
+    <h2>Steps <button id="steps-toggle" type="button" aria-expanded="true" aria-controls="steps-body">Hide</button></h2>
+    <div id="steps-body">
+      <div id="layout" class="row" role="group" aria-label="Layout"></div>
+      <div id="spacing" class="row" role="group" aria-label="Spacing"></div>
+      <div id="colours" class="row" role="group" aria-label="Arrow colours"></div>
+      <div id="shown" class="row" role="group" aria-label="Show"></div>
+      <div id="legend"></div>
+      <p class="note" id="steps-note"></p>
+      <div id="viewer"></div>
+    </div>
   </section>
   <section id="history" hidden>
     <h2>History</h2>
@@ -131,6 +137,15 @@ let publishedNext = null;
 window.showPlayNext = list => { publishedNext = list; };
 
 // The song's data file calls showSong with what its page shows (see songpage.py).
+// Hide or Show the steps: they stay as you leave them while you pick other charts, and every
+// page opens with them shown.
+$("steps-toggle").onclick = () => {
+  const open = $("steps-body").hidden;
+  $("steps-body").hidden = !open;
+  $("steps-toggle").textContent = open ? "Hide" : "Show";
+  $("steps-toggle").setAttribute("aria-expanded", open);
+};
+
 window.showSong = song => {
   document.title = `${song.title} - DDR`;
   $("title").textContent = song.title;
