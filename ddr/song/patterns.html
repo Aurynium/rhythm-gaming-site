@@ -13,6 +13,7 @@
   h1 { margin: .5em 0 .3em; font-size: 1.8em; }
   .note { opacity: .7; }
   form { display: flex; flex-wrap: wrap; gap: .6em 1.2em; align-items: end; margin: .8em 0; }
+  .pair { display: flex; gap: 1.2em; align-items: end; }  /* from and to stay together */
   label { display: flex; flex-direction: column; gap: .2em; font-size: .9em; }
   input, select, button { font: inherit; padding: .25em .4em; border: 1px solid #8888; border-radius: .3em;
     background: Canvas; color: CanvasText; }
@@ -32,6 +33,7 @@
   .chart { font-weight: bold; color: var(--diff); white-space: nowrap; }
   .song a { font-weight: bold; overflow-wrap: anywhere; }
   .artist { display: block; opacity: .75; font-size: .9em; overflow-wrap: anywhere; }
+  .bpm { display: block; font-weight: normal; color: CanvasText; opacity: .75; font-size: .9em; white-space: normal; }
   .spread { display: inline-flex; align-items: flex-end; gap: 1px; height: 1.2em; vertical-align: middle; }
   .spread i { width: .45em; background: currentColor; opacity: .7; min-height: 1px; }
   dl { display: grid; grid-template-columns: max-content 1fr; gap: .3em 1em; font-size: .95em; }
@@ -50,14 +52,17 @@
 <p class="note">Every SINGLE chart in your library, by the patterns a first pass finds in it (see the
   list below). Pick a pattern to find the charts with the most of it, or with it in bursts. Most
   patterns count how many times they occur; jacks, drills, triples, streams and 16th runs their
-  length (in steps, triples or beats); crossovers and freeze steps the steps taken that way.</p>
+  length (in steps, triples or beats); crossovers and freeze steps the steps taken that way. For a
+  chart whose BPM changes, the BPM search goes by the one most of its steps are at.</p>
 <form id="filters" onsubmit="return false">
   <label>Song or artist <input id="text" type="search"></label>
   <label>Pattern <select id="pattern"><option value="">Any</option></select></label>
   <a id="examples" class="examples" href="examples.html">Examples</a>
   <label>At least <span class="with-unit"><input id="least" type="number" min="1" value="1"><span id="unit"></span></span></label>
-  <label>Level from <input id="low" type="number" min="1" max="19" value="1"></label>
-  <label>to <input id="high" type="number" min="1" max="19" value="19"></label>
+  <span class="pair"><label>Level from <input id="low" type="number" min="1" max="19" value="1"></label>
+    <label>to <input id="high" type="number" min="1" max="19" value="19"></label></span>
+  <span class="pair"><label>BPM from <input id="bpmlow" type="number" min="1" placeholder="any"></label>
+    <label>to <input id="bpmhigh" type="number" min="1" placeholder="any"></label></span>
   <label>Sort by <select id="sort">
     <option value="count">Most of the pattern</option>
     <option value="rate">Most per 100 steps</option>
@@ -88,7 +93,7 @@ const make = (tag, props = {}, ...children) => {
 };
 const DIFFICULTIES = ["BEGINNER", "BASIC", "DIFFICULT", "EXPERT", "CHALLENGE"];
 const PAGE = 100;
-const FIELDS = ["text", "pattern", "least", "low", "high", "sort"];
+const FIELDS = ["text", "pattern", "least", "low", "high", "bpmlow", "bpmhigh", "sort"];
 let data = null, shown = PAGE, DEFAULTS = {};
 const examplesOf = name => `examples.html${name ? `#${encodeURIComponent(name)}` : ""}`;
 // What a row's cells say: the chart's top three patterns (each kept on one line), how much of
@@ -109,6 +114,12 @@ const amountOf = (n, [amount, , , , , longest], steps) => {
   return [withUnit(n, amount) + (repeats ? "," : ""), ...(repeats ? [`longest ${number(longest)}`] : []),
           `(${(100 * amount / Math.max(1, steps)).toFixed(1)}/100 steps)`].map(part => part.replaceAll(" ", "\u00a0")).join(" ");
 };
+// A chart's BPM, as shown ("150 BPM"); for a range, the one most of its steps are at too
+// ("90-180 BPM, mostly 180"), which the BPM search goes by.
+const ranged = chart => chart[7].includes("-");
+const bpmOf = chart => !chart[7] ? "" : (ranged(chart) ? [`${chart[7]} BPM,`, `mostly ${chart[8]}`] : [`${chart[7]} BPM`])
+  .map(part => part.replaceAll(" ", "\u00a0")).join(" ");
+const mainBpm = chart => (ranged(chart) ? chart[8] : Number(chart[7])) || 0;
 const burstsOf = (bursts, most) => `${bursts}${most > 1 ? `, most ${most}` : ""}`;
 
 // Only some charts are drawn at a time, and the browser sizes the columns to the rows it has,
@@ -124,7 +135,7 @@ function sizeColumns() {
   // Each column: its cells' class, [tag, class, every value] for each kind of text in it, its headers.
   const columns = [
     ["song", [["a", "", charts.map(c => c[1])], ["span", "artist", charts.map(c => c[2])]], ["Song"]],
-    ["chart", [["span", "", charts.map(c => `${c[3]} ${c[4]}`)]], ["Chart"]],
+    ["chart", [["span", "", charts.map(c => `${c[3]} ${c[4]}`)], ["span", "bpm", charts.map(bpmOf)]], ["Chart"]],
     ["", [["span", "", ["–", ...charts.map(c => topOf(c[6]))]], ["div", "n amount", counts.map(([c, n, found]) => amountOf(n, found, c[5]))]],
      ["Patterns", ...data.patterns]],
     ["n wide", [["span", "", counts.map(([, , [, bursts, most]]) => burstsOf(bursts, most))]], ["Bursts"]],
@@ -179,6 +190,7 @@ function draw() {
   const pattern = data.patterns.indexOf($("pattern").value);
   const least = Math.max(1, Number($("least").value) || 1);
   const low = Number($("low").value) || 1, high = Number($("high").value) || 19;
+  const slowest = Number($("bpmlow").value) || 0, fastest = Number($("bpmhigh").value) || Infinity;
   const on = [...$("difficulties").querySelectorAll("input:checked")].map(box => box.value);
   const sort = $("sort").value;
   const choices = new URLSearchParams();
@@ -191,7 +203,9 @@ function draw() {
   const of = chart => pattern < 0 ? [total(chart[6]), 0, 0, "", 0, 0] : chart[6][pattern] || [0, 0, 0, "", 0, 0];
   const rows = data.charts.filter(chart => {
     const level = Number(chart[4]) || 0;
-    return on.includes(chart[3]) && level >= low && level <= high && of(chart)[0] >= (pattern < 0 ? 0 : least)
+    const bpm = mainBpm(chart);
+    return on.includes(chart[3]) && level >= low && level <= high && bpm >= slowest && bpm <= fastest
+      && of(chart)[0] >= (pattern < 0 ? 0 : least)
       && (!text || `${chart[1]} ${chart[2]}`.toLowerCase().includes(text));
   });
   const key = {
@@ -217,7 +231,7 @@ function draw() {
     return make("tr", {},
       make("td", { className: "song" }, make("a", { href: `index.html?id=${id}#Single-${difficulty}`, textContent: title }),
            make("span", { className: "artist", textContent: artist })),
-      make("td", { className: `chart ${difficulty}` }, `${difficulty} ${level}`),
+      make("td", { className: `chart ${difficulty}` }, `${difficulty} ${level}`, make("span", { className: "bpm", textContent: bpmOf(chart) })),
       make("td", { className: pattern < 0 ? "" : "n amount" }, pattern < 0 ? topOf(found) || "–" : amountOf(pattern, of(chart), steps)),
       make("td", { className: "n wide" }, pattern < 0 || !count ? "" : burstsOf(bursts, most)),
       make("td", { className: "wide" }, pattern < 0 || !spread ? ""
