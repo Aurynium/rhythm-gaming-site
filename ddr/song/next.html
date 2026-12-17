@@ -55,7 +55,7 @@ function show(list, live) {
       make("span", { className: `chart ${entry.difficulty}` },
            `${entry.style === "Double" ? "DP" : "SP"} ${entry.difficulty}${entry.level ? ` ${entry.level}` : ""}`));
     if (live) {
-      side.append(make("button", { type: "button", textContent: "Played", title: "Take it off the list",
+      side.append(make("button", { type: "button", textContent: "Remove", title: "Take it off the list (a logged play of it does this too)",
         onclick: async event => {
           event.target.disabled = true;
           try {
@@ -79,7 +79,7 @@ async function start() {
     $("status").textContent = "Loading the list…";
     try {
       show(await PlayNext.load(), true);
-      $("status").textContent = "As it is now. Played takes a chart off.";
+      $("status").textContent = "As it is now. A chart comes off once a photo of you playing it is logged, or when you remove it.";
       return;
     } catch (error) {
       $("status").textContent = `Couldn't load the list as it is now (${error.message}), so this is the published copy.`;
