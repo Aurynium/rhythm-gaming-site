@@ -62,6 +62,6 @@ const PlayNext = (() => {
     add: chart => save(list => list.some(entry => same(entry, chart)) ? list : [...list, { ...chart, ...added() }],
                        `Play next: ${chart.title} ${chart.style} ${chart.difficulty}`),
     remove: chart => save(list => list.filter(entry => !same(entry, chart)),
-                          `Played: ${chart.title} ${chart.style} ${chart.difficulty}`),
+                          `Removed from Play Next: ${chart.title} ${chart.style} ${chart.difficulty}`),
   };
 })();

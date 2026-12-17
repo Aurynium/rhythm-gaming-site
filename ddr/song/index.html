@@ -70,7 +70,7 @@
 </style>
 </head>
 <body>
-<a id="back" href="../">&larr; DDR songs</a><a class="to" href="next.html">Play next</a><a class="to" href="patterns.html">Patterns</a>
+<a id="back" href="../">&larr; DDR songs</a><a class="to" href="next.html">Play Next</a><a class="to" href="patterns.html">Patterns</a>
 <main id="song" hidden>
   <h1 id="title"></h1>
   <p id="artist"></p>
@@ -111,7 +111,7 @@ const make = (tag, props = {}, ...children) => {
   return element;
 };
 const number = text => (text === "" || text == null ? "" : Number(text).toLocaleString("en-US"));
-const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
+const clock = seconds => `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}`;
 const stat = (name, value) => make("div", {}, make("small", {}, name), make("b", {}, value || "–"));
 
 // The play-next list as published with the site (../play-next.js calls showPlayNext), for a
@@ -158,7 +158,7 @@ window.showSong = song => {
   }
   const onList = chart => PlayNext.has(nextList || publishedNext || [], { id: song.id, style: chart.style, difficulty: chart.difficulty });
   const marks = chart => {
-    const found = [chart.best || chart.plays ? ["✓", "Played"] : null, onList(chart) ? ["»", "On your play-next list"] : null]
+    const found = [chart.best || chart.plays ? ["✓", "Played"] : null, onList(chart) ? ["»", "On your Play Next list"] : null]
       .filter(Boolean);
     return found.length ? [make("span", { className: "marks", title: found.map(([, what]) => what).join("; ") },
                                 found.map(([mark]) => mark).join(""))] : [];
@@ -290,7 +290,7 @@ window.showSong = song => {
       const button = make("button", {
         type: "button", disabled: !song.charts.some(c => c.style === name),
         onclick: () => pick(chartOf(name, picked.difficulty) || song.charts.find(c => c.style === name)),
-      }, name.toUpperCase(), ...(listed ? [make("span", { className: "marks", title: "A chart on your play-next list" }, "»")] : []));
+      }, name.toUpperCase(), ...(listed ? [make("span", { className: "marks", title: "A chart on your Play Next list" }, "»")] : []));
       button.setAttribute("aria-pressed", name === picked?.style);
       return button;
     }));
@@ -317,10 +317,10 @@ window.showSong = song => {
     const entry = { id: song.id, title: song.title, artist: song.artist, style: chart.style,
                     difficulty: chart.difficulty, level: chart.level };
     const on = nextList && PlayNext.has(nextList, entry);
-    const note = make("span", { className: "note" }, nextProblem ? `Couldn't load the play-next list: ${nextProblem}.` : "");
+    const note = make("span", { className: "note" }, nextProblem ? `Couldn't load the Play Next list: ${nextProblem}.` : "");
     const button = make("button", {
       type: "button", className: on ? "on" : "", disabled: !nextList,
-      textContent: !nextList ? "Play next" : on ? "» On your play-next list" : "+ Play next",
+      textContent: !nextList ? "Play Next" : on ? "» On your Play Next list" : "+ Play Next",
       title: on ? "Take it off the list" : "Add it to the list",
       onclick: async () => {
         button.disabled = true;

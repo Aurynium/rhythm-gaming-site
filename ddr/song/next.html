@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Play next - DDR</title>
+<title>Play Next - DDR</title>
 <style>
   :root { color-scheme: light dark; }
   html { font-size: clamp(14px, 0.25vw + 10px, 17px); }
@@ -19,21 +19,24 @@
   .artist { opacity: .8; overflow-wrap: anywhere; }
   .chart { font-weight: bold; color: var(--diff); white-space: nowrap; }
   .added { opacity: .6; font-size: .9em; }
+  .facts { font-size: .9em; font-variant-numeric: tabular-nums; }
+  .era { padding: 0 .35em; border-radius: .25em; background: var(--era); color: #000; font-weight: 600; }
+  .CLASSIC { --era: #5b8fd6; } .WHITE { --era: #a9adbd; } .GOLD { --era: #d1a12a; }
   .BEGINNER { --diff: #2aa3d0; } .BASIC { --diff: #b88f00; } .DIFFICULT { --diff: #d2382f; }
   .EXPERT { --diff: #2e9b46; } .CHALLENGE { --diff: #a046c4; }
   button { font: inherit; padding: .3em .8em; border: 1px solid #8888; border-radius: .3em;
     background: Canvas; color: CanvasText; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
-  .side { grid-row: span 3; display: flex; flex-direction: column; align-items: flex-end; gap: .3em; }
+  .side { grid-row: span 4; display: flex; flex-direction: column; align-items: flex-end; gap: .3em; }
 </style>
 </head>
 <body>
 <a id="back" href="../">&larr; DDR songs</a> <a href="patterns.html" style="margin-left: 1.2em">Patterns</a>
-<h1>Play next</h1>
+<h1>Play Next</h1>
 <p id="status" class="note"></p>
 <ul id="list"></ul>
 <p id="empty" class="note" hidden>Nothing yet.</p>
-<p class="note">Add a chart from its song page: pick the chart, then Play next. Adding and
+<p class="note">Add a chart from its song page: pick the chart, then Play Next. Adding and
   removing work on a device where the Upload page has its token; anywhere else this list is as
   of the last time the PC published the site.</p>
 <script src="play_next.js"></script>
@@ -46,6 +49,35 @@ const make = (tag, props = {}, ...children) => {
 };
 let published = null;
 window.showPlayNext = list => { published = list; };
+
+// Each song's era, BPM and length come from its data file (the song page's), which calls
+// showSong; a song is loaded once and fills every line of the list that shows it.
+const songs = {};
+const asked = new Set();
+const clock = seconds => `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}`;
+window.showSong = song => {
+  songs[song.id] = song;
+  for (const line of document.querySelectorAll(".facts")) if (line.dataset.id === song.id) fillFacts(line, song);
+};
+function fillFacts(line, song) {
+  // The BPM is the game pages'; songs from before DDR X have none there, so it's the simfile's.
+  const bpm = song.bpm || song.charts.map(chart => chart.stats?.bpm).find(Boolean);
+  const parts = [song.era && make("span", { className: `era ${song.era}`, title: "Era" }, song.era),
+                 bpm && `${bpm} BPM`, song.length && clock(song.length)].filter(Boolean);
+  line.replaceChildren(...parts.flatMap((part, n) => n ? [" · ", part] : [part]));
+  line.title = song.length ? "Era, BPM, and length to the last step" : "";
+}
+function facts(entry) {
+  const line = make("span", { className: "facts" });
+  line.dataset.id = entry.id;
+  if (songs[entry.id]) {
+    fillFacts(line, songs[entry.id]);
+  } else if (!asked.has(entry.id)) {
+    asked.add(entry.id);
+    document.head.append(make("script", { src: `data/${encodeURIComponent(entry.id)}.js` }));
+  }
+  return line;
+}
 
 function show(list, live) {
   $("empty").hidden = list.length > 0;
@@ -67,7 +99,7 @@ function show(list, live) {
         } }));
     }
     return make("li", {}, make("a", { className: "song", href: link, textContent: entry.title }), side,
-                make("span", { className: "artist", textContent: entry.artist }),
+                make("span", { className: "artist", textContent: entry.artist }), facts(entry),
                 make("span", { className: "added", textContent: entry.added ? `Added ${entry.added}` : "" }));
   }));
 }
