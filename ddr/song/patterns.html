@@ -26,6 +26,7 @@
   th, td { text-align: left; padding: .35em .6em .35em 0; border-bottom: 1px solid #8884; vertical-align: top; }
   th { font-size: .9em; }
   .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .n.amount { white-space: normal; }  /* breaks only between its parts (see amountOf) */
   .chart { font-weight: bold; color: var(--diff); white-space: nowrap; }
   .song a { font-weight: bold; overflow-wrap: anywhere; }
   .artist { display: block; opacity: .75; font-size: .9em; overflow-wrap: anywhere; }
@@ -45,17 +46,20 @@
 <nav><a href="../">&larr; DDR songs</a><a href="next.html">Play Next</a></nav>
 <h1>Patterns</h1>
 <p class="note">Every SINGLE chart in your library, by the patterns a first pass finds in it (see the
-  list below). Pick a pattern to find the charts with the most of it, or with it in bursts.</p>
+  list below). Pick a pattern to find the charts with the most of it, or with it in bursts. Most
+  patterns count how many times they occur; jacks, drills, triples, streams and 16th runs their
+  length (in steps, triples or beats); crossovers and freeze steps the steps taken that way.</p>
 <form id="filters" onsubmit="return false">
   <label>Song or artist <input id="text" type="search"></label>
   <label>Pattern <select id="pattern"><option value="">Any</option></select></label>
   <a id="examples" class="examples" href="examples.html">Examples</a>
-  <label>At least <input id="least" type="number" min="1" value="1"></label>
+  <label>At least <input id="least" type="number" min="1" value="1"> <span id="unit"></span></label>
   <label>Level from <input id="low" type="number" min="1" max="19" value="1"></label>
   <label>to <input id="high" type="number" min="1" max="19" value="19"></label>
   <label>Sort by <select id="sort">
     <option value="count">Most of the pattern</option>
     <option value="rate">Most per 100 steps</option>
+    <option value="longest">Longest</option>
     <option value="burst">Biggest burst</option>
     <option value="level">Level</option>
     <option value="title">Title</option>
@@ -85,11 +89,24 @@ const PAGE = 100;
 const FIELDS = ["text", "pattern", "least", "low", "high", "sort"];
 let data = null, shown = PAGE, DEFAULTS = {};
 const examplesOf = name => `examples.html${name ? `#${encodeURIComponent(name)}` : ""}`;
-// What a row's cells say: the chart's top three patterns (each kept on one line), how many of
-// one, and its bursts.
+// What a row's cells say: the chart's top three patterns (each kept on one line), how much of
+// one (see amountOf), and its bursts.
+const number = n => Number(n.toFixed(2)).toLocaleString("en-US");
+// A pattern's amount with its unit: "12", "180 steps", "62.5 beats" ("12" for freeze steps).
+const unitOf = n => { const [kind, unit] = data.amounts[data.patterns[n]]; return kind === "times" ? "" : unit; };
+const withUnit = (n, amount) => {
+  const unit = unitOf(n);
+  return `${number(amount)}${unit && !data.patterns[n].endsWith(unit) ? ` ${unit}` : ""}`;
+};
 const topOf = found => Object.entries(found).sort((a, b) => b[1][0] - a[1][0]).slice(0, 3)
-  .map(([n, [c]]) => `${data.patterns[n]} ${c}`.replaceAll(" ", "\u00a0")).join(", ");
-const countOf = (count, steps) => `${count} (${(100 * count / Math.max(1, steps)).toFixed(1)}/100 steps)`;
+  .map(([n, [amount]]) => `${data.patterns[n]} ${withUnit(n, amount)}`.replaceAll(" ", "\u00a0")).join(", ");
+// One pattern's cell: its amount, the longest for one that goes on as long as it repeats, and
+// how much that is for the chart's steps. A line breaks only between those parts.
+const amountOf = (n, [amount, , , , , longest], steps) => {
+  const repeats = data.amounts[data.patterns[n]][0] === "length";
+  return [withUnit(n, amount) + (repeats ? "," : ""), ...(repeats ? [`longest ${number(longest)}`] : []),
+          `(${(100 * amount / Math.max(1, steps)).toFixed(1)}/100 steps)`].map(part => part.replaceAll(" ", "\u00a0")).join(" ");
+};
 const burstsOf = (bursts, most) => `${bursts}${most > 1 ? `, most ${most}` : ""}`;
 
 // Only some charts are drawn at a time, and the browser sizes the columns to the rows it has,
@@ -101,14 +118,14 @@ const SIZERS = 5;
 const BREAKS = /[ \t\n\-\/\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]+/;
 function sizeColumns() {
   const pen = document.createElement("canvas").getContext("2d");
-  const charts = data.charts, counts = charts.flatMap(chart => Object.values(chart[6]).map(found => [chart, found]));
+  const charts = data.charts, counts = charts.flatMap(chart => Object.entries(chart[6]).map(([n, found]) => [chart, n, found]));
   // Each column: its cells' class, [tag, class, every value] for each kind of text in it, its headers.
   const columns = [
     ["song", [["a", "", charts.map(c => c[1])], ["span", "artist", charts.map(c => c[2])]], ["Song"]],
     ["chart", [["span", "", charts.map(c => `${c[3]} ${c[4]}`)]], ["Chart"]],
-    ["", [["span", "", ["–", ...charts.map(c => topOf(c[6]))]], ["div", "n", counts.map(([c, [count]]) => countOf(count, c[5]))]],
+    ["", [["span", "", ["–", ...charts.map(c => topOf(c[6]))]], ["div", "n amount", counts.map(([c, n, found]) => amountOf(n, found, c[5]))]],
      ["Patterns", ...data.patterns]],
-    ["n wide", [["span", "", counts.map(([, [, bursts, most]]) => burstsOf(bursts, most))]], ["Bursts"]],
+    ["n wide", [["span", "", counts.map(([, , [, bursts, most]]) => burstsOf(bursts, most))]], ["Bursts"]],
     ["wide", [], ["Spread"]],
   ];
   const row = $("sizer").insertRow();
@@ -169,7 +186,7 @@ function draw() {
   history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search);
 
   const total = found => Object.values(found).reduce((sum, [count]) => sum + count, 0);
-  const of = chart => pattern < 0 ? [total(chart[6]), 0, 0, ""] : chart[6][pattern] || [0, 0, 0, ""];
+  const of = chart => pattern < 0 ? [total(chart[6]), 0, 0, "", 0, 0] : chart[6][pattern] || [0, 0, 0, "", 0, 0];
   const rows = data.charts.filter(chart => {
     const level = Number(chart[4]) || 0;
     return on.includes(chart[3]) && level >= low && level <= high && of(chart)[0] >= (pattern < 0 ? 0 : least)
@@ -178,12 +195,14 @@ function draw() {
   const key = {
     count: chart => -of(chart)[0],
     rate: chart => -of(chart)[0] / Math.max(1, chart[5]),
+    longest: chart => -of(chart)[5],
     burst: chart => -of(chart)[2],
     level: chart => Number(chart[4]) || 0,
     title: () => 0,
   }[sort];
   rows.sort((a, b) => key(a) - key(b) || a[1].localeCompare(b[1]) || DIFFICULTIES.indexOf(a[3]) - DIFFICULTIES.indexOf(b[3]));
 
+  $("unit").textContent = pattern < 0 ? "" : unitOf(pattern) || "times";
   $("what").textContent = pattern < 0 ? "Patterns" : data.patterns[pattern];
   $("what").className = pattern < 0 ? "" : "n";  // over its cells: lists to the left, counts to the right
   $("examples").href = examplesOf(data.patterns[pattern]);
@@ -192,12 +211,12 @@ function draw() {
   $("count").textContent = `${rows.length.toLocaleString("en-US")} charts`;
   $("results").replaceChildren(...rows.slice(0, shown).map(chart => {
     const [id, title, artist, difficulty, level, steps, found] = chart;
-    const [count, bursts, most, spread] = of(chart);
+    const [count, bursts, most, spread] = of(chart);  // count: its amount
     return make("tr", {},
       make("td", { className: "song" }, make("a", { href: `index.html?id=${id}#Single-${difficulty}`, textContent: title }),
            make("span", { className: "artist", textContent: artist })),
       make("td", { className: `chart ${difficulty}` }, `${difficulty} ${level}`),
-      make("td", { className: pattern < 0 ? "" : "n" }, pattern < 0 ? topOf(found) || "–" : countOf(count, steps)),
+      make("td", { className: pattern < 0 ? "" : "n amount" }, pattern < 0 ? topOf(found) || "–" : amountOf(pattern, of(chart), steps)),
       make("td", { className: "n wide" }, pattern < 0 || !count ? "" : burstsOf(bursts, most)),
       make("td", { className: "wide" }, pattern < 0 || !spread ? ""
         : make("span", { className: "spread", title: spread },

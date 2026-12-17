@@ -113,6 +113,17 @@ const make = (tag, props = {}, ...children) => {
 const number = text => (text === "" || text == null ? "" : Number(text).toLocaleString("en-US"));
 const clock = seconds => `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}`;
 const stat = (name, value) => make("div", {}, make("small", {}, name), make("b", {}, value || "–"));
+// How much of a pattern a chart has, from [how many times, amount, the longest] (see
+// patterns.amounts): how many times; for one that goes on as long as it repeats, also its
+// length in all and the longest; for crossovers and freeze steps, the steps taken that way.
+const AMOUNTS = {"crossover": ["steps", "steps"], "half-spin": ["times", ""], "spin": ["times", ""], "scooby": ["times", ""], "footswitch": ["times", ""], "jack": ["length", "steps"], "drill": ["length", "steps"], "candle": ["times", ""], "gallop": ["times", ""], "staircase": ["times", ""], "triples": ["length", "triples"], "bracket": ["times", ""], "freeze steps": ["steps", "steps"], "stream": ["length", "beats"], "16th run": ["length", "steps"]};
+const amount = n => Number(n.toFixed(2)).toLocaleString("en-US");
+function patternText(name, [count, all, longest]) {
+  const [kind, unit] = AMOUNTS[name] || ["times", ""];
+  if (kind === "length") return `${name} ${count}, ${amount(all)} ${unit} (longest ${amount(longest)})`;
+  if (kind === "steps") return `${name} ${amount(all)}${name.endsWith(unit) ? "" : ` ${unit}`}`;
+  return `${name} ${count}`;
+}
 
 // The play-next list as published with the site (../play-next.js calls showPlayNext), for a
 // device that can't read it as it is now.
@@ -353,9 +364,9 @@ window.showSong = song => {
         stat("Longest 8ths", found.stream8 ? number(found.stream8) : ""), stat("Longest 16ths", found.stream16 ? number(found.stream16) : "")));
     }
     if (chart.patterns) {
-      const found = Object.entries(chart.patterns).filter(([, count]) => count);
+      const found = Object.entries(chart.patterns);
       parts.push(make("p", { className: "patterns" }, make("small", { className: "note" }, "Patterns (first pass): "),
-        found.length ? found.map(([name, count]) => `${name} ${count}`).join(" · ") : "none found"));
+        found.length ? found.map(([name, amounts]) => patternText(name, amounts)).join(" · ") : "none found"));
     }
     const best = chart.best;
     if (best) {
