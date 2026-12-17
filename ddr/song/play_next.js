@@ -48,15 +48,18 @@ const PlayNext = (() => {
     throw new Error("the list kept changing on another device; try again");
   }
   const same = (a, b) => a.id === b.id && a.style === b.style && a.difficulty === b.difficulty;
-  const today = () => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  };
+  // When a chart was added: the day, to show, and the time, written as the Upload page names
+  // photos, so the PC can take the chart off once a photo picked later shows it played.
+  const pad = n => String(n).padStart(2, "0");
+  const added = (now = new Date()) => ({
+    added: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+    at: `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`,
+  });
   return {
     canEdit: () => !!token(),
     load: async () => (await load()).list,
     has: (list, chart) => list.some(entry => same(entry, chart)),
-    add: chart => save(list => list.some(entry => same(entry, chart)) ? list : [...list, { ...chart, added: today() }],
+    add: chart => save(list => list.some(entry => same(entry, chart)) ? list : [...list, { ...chart, ...added() }],
                        `Play next: ${chart.title} ${chart.style} ${chart.difficulty}`),
     remove: chart => save(list => list.filter(entry => !same(entry, chart)),
                           `Played: ${chart.title} ${chart.style} ${chart.difficulty}`),

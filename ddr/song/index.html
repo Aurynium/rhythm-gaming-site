@@ -32,6 +32,8 @@
   #difficulties button { color: var(--diff); border-color: var(--diff); }
   #difficulties button[aria-pressed="true"] { background: var(--diff); color: #fff; }
   #difficulties .level { font-weight: bold; margin-left: .3em; }
+  /* ✓ a chart you've played, » one on your play-next list. */
+  .row .marks { margin-left: .35em; letter-spacing: .15em; }
   .BEGINNER { --diff: #2aa3d0; } .BASIC { --diff: #b88f00; } .DIFFICULT { --diff: #d2382f; }
   .EXPERT { --diff: #2e9b46; } .CHALLENGE { --diff: #a046c4; }
   #chart { margin-top: .8em; }
@@ -112,6 +114,11 @@ const number = text => (text === "" || text == null ? "" : Number(text).toLocale
 const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 const stat = (name, value) => make("div", {}, make("small", {}, name), make("b", {}, value || "–"));
 
+// The play-next list as published with the site (../play-next.js calls showPlayNext), for a
+// device that can't read it as it is now.
+let publishedNext = null;
+window.showPlayNext = list => { publishedNext = list; };
+
 // The song's data file calls showSong with what its page shows (see songpage.py).
 window.showSong = song => {
   document.title = `${song.title} - DDR`;
@@ -140,11 +147,22 @@ window.showSong = song => {
   };
   const best = [...song.charts].filter(c => c.best).sort((a, b) => (b.best.skill || 0) - (a.best.skill || 0))[0];
   let picked = named() || best || chartOf("Single", "EXPERT") || song.charts[0];
-  // The play-next list as it is now, on a device that can change it (see play_next.js).
+  // The play-next list as it is now, on a device that can change it (see play_next.js); the
+  // published copy otherwise, or if that couldn't be loaded, to mark the charts on it.
   let nextList = null, nextProblem = "";
+  const loadPublished = () => document.head.append(make("script", { src: "../play-next.js", onload: draw }));
   if (PlayNext.canEdit()) {
-    PlayNext.load().then(list => { nextList = list; }, error => { nextProblem = error.message; }).then(draw);
+    PlayNext.load().then(list => { nextList = list; draw(); }, error => { nextProblem = error.message; loadPublished(); });
+  } else {
+    loadPublished();
   }
+  const onList = chart => PlayNext.has(nextList || publishedNext || [], { id: song.id, style: chart.style, difficulty: chart.difficulty });
+  const marks = chart => {
+    const found = [chart.best || chart.plays ? ["✓", "Played"] : null, onList(chart) ? ["»", "On your play-next list"] : null]
+      .filter(Boolean);
+    return found.length ? [make("span", { className: "marks", title: found.map(([, what]) => what).join("; ") },
+                                found.map(([mark]) => mark).join(""))] : [];
+  };
   addEventListener("hashchange", () => {
     if (named() && named() !== picked) {
       picked = named();
@@ -267,15 +285,20 @@ window.showSong = song => {
   }
 
   function draw() {
-    $("styles").replaceChildren(...Object.keys(STYLES).map(name => make("button", {
-      type: "button", textContent: name.toUpperCase(), disabled: !song.charts.some(c => c.style === name),
-      onclick: () => pick(chartOf(name, picked.difficulty) || song.charts.find(c => c.style === name)),
-    })));
-    $("styles").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.textContent === picked?.style.toUpperCase()));
+    $("styles").replaceChildren(...Object.keys(STYLES).map(name => {
+      const listed = song.charts.some(c => c.style === name && onList(c));
+      const button = make("button", {
+        type: "button", disabled: !song.charts.some(c => c.style === name),
+        onclick: () => pick(chartOf(name, picked.difficulty) || song.charts.find(c => c.style === name)),
+      }, name.toUpperCase(), ...(listed ? [make("span", { className: "marks", title: "A chart on your play-next list" }, "»")] : []));
+      button.setAttribute("aria-pressed", name === picked?.style);
+      return button;
+    }));
     $("difficulties").replaceChildren(...DIFFICULTIES.map(name => {
       const chart = chartOf(picked?.style, name);
       const button = make("button", { type: "button", className: name, disabled: !chart, onclick: () => pick(chart) },
-                          name, make("span", { className: "level", textContent: chart?.level || "" }));
+                          name, make("span", { className: "level", textContent: chart?.level || "" }),
+                          ...(chart ? marks(chart) : []));
       button.setAttribute("aria-pressed", chart === picked);
       return button;
     }));
@@ -297,7 +320,7 @@ window.showSong = song => {
     const note = make("span", { className: "note" }, nextProblem ? `Couldn't load the play-next list: ${nextProblem}.` : "");
     const button = make("button", {
       type: "button", className: on ? "on" : "", disabled: !nextList,
-      textContent: !nextList ? "Play next" : on ? "✓ On your play-next list" : "+ Play next",
+      textContent: !nextList ? "Play next" : on ? "» On your play-next list" : "+ Play next",
       title: on ? "Take it off the list" : "Add it to the list",
       onclick: async () => {
         button.disabled = true;
