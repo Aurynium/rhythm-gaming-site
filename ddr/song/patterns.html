@@ -17,6 +17,8 @@
   input, select, button { font: inherit; padding: .25em .4em; border: 1px solid #8888; border-radius: .3em;
     background: Canvas; color: CanvasText; }
   input[type=number] { width: 4.5em; }
+  .with-unit { display: flex; align-items: center; gap: .4em; white-space: nowrap; }
+  #unit:empty { display: none; }
   .examples { padding: .3em 0; }
   #difficulties { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: center; }
   #difficulties label { flex-direction: row; align-items: center; font-weight: bold; color: var(--diff); }
@@ -53,7 +55,7 @@
   <label>Song or artist <input id="text" type="search"></label>
   <label>Pattern <select id="pattern"><option value="">Any</option></select></label>
   <a id="examples" class="examples" href="examples.html">Examples</a>
-  <label>At least <input id="least" type="number" min="1" value="1"> <span id="unit"></span></label>
+  <label>At least <span class="with-unit"><input id="least" type="number" min="1" value="1"><span id="unit"></span></span></label>
   <label>Level from <input id="low" type="number" min="1" max="19" value="1"></label>
   <label>to <input id="high" type="number" min="1" max="19" value="19"></label>
   <label>Sort by <select id="sort">
