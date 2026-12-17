@@ -12,14 +12,19 @@
   #back { display: inline-block; margin-bottom: .8em; }
   h1 { margin: 0 0 .3em; font-size: 1.8em; }
   .note { opacity: .7; }
-  #list { list-style: none; padding: 0; margin: 1em 0; }
-  #list li { display: grid; grid-template-columns: 1fr auto; gap: .2em 1em; align-items: center;
+  /* Each chart a row: the song, its era, BPM and length in the middle, then the chart. The
+     rows share the list's columns (subgrid), so the middle one lines up down the list. */
+  #list { list-style: none; padding: 0; margin: 1em 0; display: grid; grid-template-columns: 1fr auto auto;
+    column-gap: 1.2em; }
+  #list li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; row-gap: .2em; align-items: center;
     padding: .6em 0; border-bottom: 1px solid #8884; }
+  #list li > .song, #list li > .artist, #list li > .added { grid-column: 1; }
   .song { font-weight: bold; font-size: 1.1em; overflow-wrap: anywhere; }
   .artist { opacity: .8; overflow-wrap: anywhere; }
   .chart { font-weight: bold; color: var(--diff); white-space: nowrap; }
   .added { opacity: .6; font-size: .9em; }
-  .facts { font-size: .9em; font-variant-numeric: tabular-nums; }
+  .facts { grid-column: 2; grid-row: 1 / span 3; display: flex; flex-direction: column; align-items: center;
+    gap: .15em; font-size: .9em; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .era { padding: 0 .35em; border-radius: .25em; background: var(--era); color: #000; font-weight: 600; }
   .CLASSIC { --era: #5b8fd6; } .WHITE { --era: #a9adbd; } .GOLD { --era: #d1a12a; }
   .BEGINNER { --diff: #2aa3d0; } .BASIC { --diff: #b88f00; } .DIFFICULT { --diff: #d2382f; }
@@ -27,7 +32,7 @@
   button { font: inherit; padding: .3em .8em; border: 1px solid #8888; border-radius: .3em;
     background: Canvas; color: CanvasText; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
-  .side { grid-row: span 4; display: flex; flex-direction: column; align-items: flex-end; gap: .3em; }
+  .side { grid-column: 3; grid-row: 1 / span 3; display: flex; flex-direction: column; align-items: flex-end; gap: .3em; }
 </style>
 </head>
 <body>
@@ -64,7 +69,7 @@ function fillFacts(line, song) {
   const bpm = song.bpm || song.charts.map(chart => chart.stats?.bpm).find(Boolean);
   const parts = [song.era && make("span", { className: `era ${song.era}`, title: "Era" }, song.era),
                  bpm && `${bpm} BPM`, song.length && clock(song.length)].filter(Boolean);
-  line.replaceChildren(...parts.flatMap((part, n) => n ? [" · ", part] : [part]));
+  line.replaceChildren(...parts.map(part => typeof part === "string" ? make("span", {}, part) : part));
   line.title = song.length ? "Era, BPM, and length to the last step" : "";
 }
 function facts(entry) {
