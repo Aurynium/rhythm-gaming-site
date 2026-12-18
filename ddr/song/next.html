@@ -33,8 +33,23 @@
     background: Canvas; color: CanvasText; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
   .side { grid-column: 3; grid-row: 1 / span 3; display: flex; flex-direction: column; align-items: flex-end; gap: .3em; }
-  .moves { display: flex; gap: .3em; }
-  .moves .arrow { padding: .3em .55em; }
+  /* Where the list can be changed, each row ends in three bars to drag it by. The row lifts
+     while it's dragged and the others slide aside for it. */
+  #list.live { grid-template-columns: 1fr auto auto auto; }
+  #list li { background: Canvas; transition: transform .15s; }
+  #list li.dragging { position: relative; z-index: 1; transition: none; box-shadow: 0 .3em 1em #0006; }
+  .grip { grid-column: 4; grid-row: 1 / span 3; align-self: stretch; display: flex; align-items: center;
+    margin-left: -.5em; padding: 0 .4em; border: none; background: none; color: inherit; opacity: .55;
+    cursor: grab; touch-action: none; -webkit-touch-callout: none; }
+  .grip:hover, .grip:focus-visible, li.dragging .grip { opacity: 1; }
+  .grip svg { display: block; width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 2;
+    stroke-linecap: round; }
+  body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+  /* On a phone the columns sit closer, so the song keeps room. */
+  @media (max-width: 560px) {
+    #list { column-gap: .7em; }
+    .added { white-space: nowrap; }
+  }
 </style>
 </head>
 <body>
@@ -43,8 +58,9 @@
 <p id="status" class="note"></p>
 <ul id="list"></ul>
 <p id="empty" class="note" hidden>Nothing yet.</p>
-<p class="note">Add a chart from its song page: pick the chart, then Play Next. Adding,
-  removing and moving charts up and down work on a device where the Upload page has its token;
+<p class="note">Add a chart from its song page: pick the chart, then Play Next. To change the
+  order, drag a chart by its three bars (or pick them with Tab and use the up and down arrow
+  keys). Adding, removing and reordering work on a device where the Upload page has its token;
   anywhere else this list is as of the last time the PC published the site.</p>
 <script src="play_next.js"></script>
 <script>
@@ -86,43 +102,144 @@ function facts(entry) {
   return line;
 }
 
-// A button that changes the list and shows it as saved. The list's buttons wait while one
-// change saves, so changes don't cross.
-function change(text, title, disabled, save) {
-  const button = make("button", { type: "button", textContent: text, title, disabled,
-    className: text.length === 1 ? "arrow" : "",
-    onclick: async () => {
-      const buttons = [...$("list").querySelectorAll("button")], was = buttons.map(b => b.disabled);
-      buttons.forEach(b => { b.disabled = true; });
-      try {
-        show(await save(), true);
-      } catch (error) {
-        buttons.forEach((b, n) => { b.disabled = was[n]; });
-        $("status").textContent = `Couldn't change the list: ${error.message}.`;
-      }
-    } });
-  button.setAttribute("aria-label", title);
+// Changes show at once and save one after another, so they don't cross; once the last has
+// saved, the list shows as GitHub has it (if a change couldn't save, as it is without it).
+const NOW = "As it is now. A chart comes off once a photo of you playing it is logged, or when you remove it.";
+let current = [], queue = Promise.resolve(), queued = 0, failed = false;
+let dragging = false, later = null;  // the list to show once a drag ends, if it came in during one
+function update(shown, save) {
+  show(shown, true);
+  later = null;
+  queued++;
+  $("status").textContent = "Saving…";
+  queue = queue.then(async () => {
+    let list = null;
+    try {
+      list = await save();
+    } catch (error) {
+      failed = true;
+      $("status").textContent = `Couldn't change the list: ${error.message}.`;
+      list = await PlayNext.load().catch(() => null);
+    }
+    if (--queued > 0) return;
+    if (!failed) $("status").textContent = NOW;
+    failed = false;
+    if (list && JSON.stringify(list) !== JSON.stringify(current)) {
+      if (dragging) later = list; else show(list, true);
+    }
+  });
+}
+
+// Put a chart at a place on the list.
+function moveTo(entry, to) {
+  const moved = current.filter(other => other !== entry);
+  moved.splice(to, 0, entry);
+  update(moved, () => PlayNext.place(entry, moved[to + 1] ?? null));
+}
+
+// Drag a row by its three bars: it follows the pointer, the rows it passes slide aside for
+// it, the page scrolls when it nears the top or bottom of the screen, and it's put where it's let go.
+function drag(event, entry, row) {
+  if (dragging || event.button !== 0) return;
+  event.preventDefault();
+  const handle = event.currentTarget, rows = [...$("list").children], from = rows.indexOf(row);
+  const boxes = rows.map(other => other.getBoundingClientRect());
+  const tops = boxes.map(box => box.top + scrollY), middles = boxes.map(box => box.top + scrollY + box.height / 2);
+  const height = boxes[from].height, start = event.clientY + scrollY;
+  // It stays within the list.
+  const lowest = tops[0] - tops[from], highest = tops.at(-1) + boxes.at(-1).height - (tops[from] + height);
+  let y = event.clientY, to = from, frame = 0;
+  handle.setPointerCapture(event.pointerId);
+  dragging = true;
+  row.classList.add("dragging");
+  document.body.classList.add("dragging");
+
+  function follow() {
+    const shift = Math.min(highest, Math.max(lowest, y + scrollY - start));
+    row.style.transform = `translateY(${shift}px)`;
+    const middle = middles[from] + shift;
+    to = rows.filter((other, n) => n !== from && middles[n] < middle).length;
+    rows.forEach((other, n) => {
+      if (n === from) return;
+      const by = n > from && n <= to ? -height : n < from && n >= to ? height : 0;
+      other.style.transform = by ? `translateY(${by}px)` : "";
+    });
+  }
+  function scroll() {
+    const edge = Math.min(80, innerHeight / 6);
+    const speed = y < edge ? -(edge - y) / 3 : y > innerHeight - edge ? (y - innerHeight + edge) / 3 : 0;
+    if (speed) {
+      scrollBy(0, speed);
+      follow();
+    }
+    frame = requestAnimationFrame(scroll);
+  }
+  function moved(event) {
+    y = event.clientY;
+    follow();
+  }
+  function end(event) {
+    cancelAnimationFrame(frame);
+    handle.removeEventListener("pointermove", moved);
+    handle.removeEventListener("pointerup", end);
+    handle.removeEventListener("pointercancel", end);
+    rows.forEach(other => { other.style.transform = ""; });
+    row.classList.remove("dragging");
+    document.body.classList.remove("dragging");
+    dragging = false;
+    if (event.type === "pointerup" && to !== from) {
+      moveTo(entry, to);
+    } else if (later) {
+      show(later, true);
+      later = null;
+    }
+  }
+  handle.addEventListener("pointermove", moved);
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+  frame = requestAnimationFrame(scroll);
+}
+
+const chartName = entry => `${entry.style === "Double" ? "DP" : "SP"} ${entry.difficulty}${entry.level ? ` ${entry.level}` : ""}`;
+const keyOf = entry => `${entry.id} ${entry.style} ${entry.difficulty}`;
+function grip(entry, row) {
+  const button = make("button", { type: "button", className: "grip", title: "Drag to move it up or down the list" });
+  button.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>';
+  button.setAttribute("aria-label", `Move ${entry.title} ${chartName(entry)}: drag it, or use the up and down arrow keys`);
+  button.addEventListener("pointerdown", event => drag(event, entry, row));
+  button.addEventListener("keydown", event => {
+    const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (!by || dragging) return;
+    event.preventDefault();
+    const to = current.indexOf(entry) + by;
+    if (to >= 0 && to < current.length) moveTo(entry, to);
+  });
   return button;
 }
 
 function show(list, live) {
+  current = list;
+  // A chart's three bars keep the keyboard's focus as the list changes around them.
+  const focused = document.activeElement?.classList.contains("grip") && document.activeElement.closest("li")?.dataset.key;
   $("empty").hidden = list.length > 0;
+  $("list").classList.toggle("live", live);
   $("list").replaceChildren(...list.map(entry => {
     const link = `index.html?id=${encodeURIComponent(entry.id)}#${entry.style}-${entry.difficulty}`;
-    const side = make("div", { className: "side" },
-      make("span", { className: `chart ${entry.difficulty}` },
-           `${entry.style === "Double" ? "DP" : "SP"} ${entry.difficulty}${entry.level ? ` ${entry.level}` : ""}`));
+    const side = make("div", { className: "side" }, make("span", { className: `chart ${entry.difficulty}` }, chartName(entry)));
+    const row = make("li", {}, make("a", { className: "song", href: link, textContent: entry.title }), side,
+                     make("span", { className: "artist", textContent: entry.artist }), facts(entry),
+                     make("span", { className: "added", textContent: entry.added ? `Added ${entry.added}` : "" }));
+    row.dataset.key = keyOf(entry);
     if (live) {
-      const at = list.indexOf(entry);
-      side.append(make("div", { className: "moves" },
-        change("↑", "Move it up the list", at === 0, () => PlayNext.move(entry, -1)),
-        change("↓", "Move it down the list", at === list.length - 1, () => PlayNext.move(entry, 1)),
-        change("Remove", "Take it off the list (a logged play of it does this too)", false, () => PlayNext.remove(entry))));
+      const remove = make("button", { type: "button", textContent: "Remove", title: "Take it off the list (a logged play of it does this too)",
+        onclick: () => update(current.filter(other => other !== entry), () => PlayNext.remove(entry)) });
+      remove.setAttribute("aria-label", `Take ${entry.title} ${chartName(entry)} off the list`);
+      side.append(remove);
+      row.append(grip(entry, row));
     }
-    return make("li", {}, make("a", { className: "song", href: link, textContent: entry.title }), side,
-                make("span", { className: "artist", textContent: entry.artist }), facts(entry),
-                make("span", { className: "added", textContent: entry.added ? `Added ${entry.added}` : "" }));
+    return row;
   }));
+  if (focused) [...$("list").children].find(row => row.dataset.key === focused)?.querySelector(".grip").focus();
 }
 
 async function start() {
@@ -132,7 +249,7 @@ async function start() {
     $("status").textContent = "Loading the list…";
     try {
       show(await PlayNext.load(), true);
-      $("status").textContent = "As it is now. A chart comes off once a photo of you playing it is logged, or when you remove it.";
+      $("status").textContent = NOW;
       return;
     } catch (error) {
       $("status").textContent = `Couldn't load the list as it is now (${error.message}), so this is the published copy.`;

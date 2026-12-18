@@ -59,6 +59,7 @@
   .density svg:focus { outline: none; }
   .density svg:focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; }
   .density text { fill: currentColor; opacity: .7; font-size: .8rem; }
+  .density text.measure { opacity: .5; }
   .density .grid { stroke: #8885; stroke-width: 1; }
   .density .average { stroke: CanvasText; stroke-opacity: .6; stroke-width: 1.5; stroke-dasharray: 6 4; }
   .density .line { fill: none; stroke: var(--diff); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
@@ -399,13 +400,36 @@ const shape = (tag, attributes = {}) => {
   for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
   return element;
 };
-function densityGraph(stats) {
+// The measure (as the step viewer and the patterns number them) at a time in the song, from a
+// chart's steps (notes/<id>.js): its BPMs and stops give the time from beat to beat, and the
+// stats say when the first step comes. null without the steps.
+function measureClock(stats, steps) {
+  const rows = steps ? stepRows(steps.rows, steps.style === "Double" ? 8 : 4) : [];
+  const start = rows.find(([, notes]) => /[124]/.test(notes))?.[0];
+  if (start == null || stats.first == null) return null;
+  // Seconds from beat 0 to a place (in UNITS); a stop at the place itself comes after it.
+  const seconds = place => steps.bpms.reduce((time, [at, bpm], n) =>
+      time + Math.max(0, Math.min(place, steps.bpms[n + 1]?.[0] ?? Infinity) - at) / UNITS * 60 / bpm, 0)
+    + steps.stops.reduce((time, [at, length]) => at < place ? time + length : time, 0);
+  const shift = seconds(start) - stats.first, end = rows.at(-1)[0] + MEASURE;
+  return time => {  // the last place reached by then: seconds only grow, so halve the range
+    let low = 0, high = end;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      if (seconds(middle) <= time + shift + 1e-3) low = middle; else high = middle - 1;
+    }
+    return Math.floor(low / MEASURE) + 1;
+  };
+}
+function densityGraph(stats, steps) {
   const values = stats.density, first = stats.first || 0;
+  const measureAt = measureClock(stats, steps);
+  const when = time => measureAt ? `${clock(time)}, measure ${measureAt(time)}` : clock(time);
   const box = make("div", { className: "density" });
   const svg = shape("svg", { role: "img", tabindex: "0" });
   const readout = make("div", { className: "readout", hidden: true });
   const peakAt = values.indexOf(Math.max(...values));
-  svg.setAttribute("aria-label", `Steps per second through the chart: the most, ${values[peakAt]}, at ${clock(first + peakAt)};`
+  svg.setAttribute("aria-label", `Steps per second through the chart: the most, ${values[peakAt]}, at ${when(first + peakAt)};`
     + ` ${stats.average} on average. Arrow keys read it second by second.`);
   box.append(make("small", { className: "note" }, "Steps per second through the chart"
                    + (stats.average ? `; dashed, its average (${stats.average})` : "")), svg, readout);
@@ -414,7 +438,7 @@ function densityGraph(stats) {
     const width = box.clientWidth;
     if (!width) return;
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const left = 1.8 * rem, right = 0.6 * rem, top = 0.8 * rem, bottom = 1.5 * rem, height = 7.5 * rem;
+    const left = 1.8 * rem, right = 0.6 * rem, top = 0.8 * rem, bottom = (measureAt ? 2.6 : 1.5) * rem, height = (measureAt ? 8.6 : 7.5) * rem;
     const most = Math.max(...values, stats.average || 0, 1);
     const step = [1, 2, 4, 5, 10, 20].find(s => most / s <= 4) || 20;
     const ceiling = Math.ceil(most / step) * step;
@@ -428,12 +452,16 @@ function densityGraph(stats) {
       parts.push(Object.assign(shape("text", { x: left - 0.4 * rem, y: y(value), "text-anchor": "end", "dominant-baseline": "middle" }),
                                { textContent: value }));
     }
-    // Song time, every 30 seconds (every 15 for a short chart, every minute for a long one).
+    // Song time, every 30 seconds (every 15 for a short chart, every minute for a long one),
+    // with the measure then under it.
     const last = first + values.length - 1, span = last - first;
     const every = span < 60 ? 15 : span > 240 ? 60 : 30;
     for (let time = Math.ceil(first / every) * every; time <= last; time += every) {
-      parts.push(Object.assign(shape("text", { x: x(time - first), y: height - 0.2 * rem, "text-anchor": "middle" }),
+      const under = measureAt ? 1.1 * rem : 0;
+      parts.push(Object.assign(shape("text", { x: x(time - first), y: height - 0.2 * rem - under, "text-anchor": "middle" }),
                                { textContent: clock(time) }));
+      if (measureAt) parts.push(Object.assign(shape("text", { class: "measure", x: x(time - first), y: height - 0.2 * rem,
+                                                               "text-anchor": "middle" }), { textContent: `m. ${measureAt(time)}` }));
     }
     const points = values.map((value, k) => `${x(k).toFixed(1)},${y(value).toFixed(1)}`);
     parts.push(shape("path", { class: "wash", d: `M${x(0)},${y(0)}L${points.join("L")}L${x(values.length - 1)},${y(0)}Z` }));
@@ -456,7 +484,7 @@ function densityGraph(stats) {
       cross.setAttribute("x2", x(k));
       dot.setAttribute("cx", x(k));
       dot.setAttribute("cy", y(values[k]));
-      readout.replaceChildren(make("strong", {}, `${values[k]} steps/s`), make("small", {}, `at ${clock(first + k)}`));
+      readout.replaceChildren(make("strong", {}, `${values[k]} steps/s`), make("small", {}, `at ${when(first + k)}`));
       const room = box.clientWidth - readout.offsetWidth;
       readout.style.left = `${Math.max(0, Math.min(room, x(k) - readout.offsetWidth / 2))}px`;
       readout.style.top = `${svg.offsetTop - readout.offsetHeight - 2}px`;
@@ -503,7 +531,9 @@ function densityGraph(stats) {
         stat("Peak steps/s", found.peak ? found.peak.toFixed(1) : ""),
         stat("Longest 8ths", found.stream8 ? number(found.stream8) : ""), stat("Longest 16ths", found.stream16 ? number(found.stream16) : "")));
     }
-    if (found?.density?.length > 1) parts.push(densityGraph(found));
+    if (found?.density?.length > 1) {
+      parts.push(densityGraph(found, notes?.charts.find(c => c.style === chart.style && c.difficulty === chart.difficulty)));
+    }
     if (chart.patterns) {
       const found = Object.entries(chart.patterns);
       parts.push(make("p", { className: "patterns" }, make("small", { className: "note" }, "Patterns (first pass): "),
