@@ -91,7 +91,10 @@
       <div id="layout" class="row" role="group" aria-label="Layout"></div>
       <div id="spacing" class="row" role="group" aria-label="Spacing"></div>
       <div id="colours" class="row" role="group" aria-label="Arrow colours"></div>
-      <div id="shown" class="row" role="group" aria-label="Show"></div>
+      <div id="shown">
+        <div id="shown-views" class="row" role="group" aria-label="Show"></div>
+        <div id="shown-patterns" class="row" role="group" aria-label="Patterns shown"></div>
+      </div>
       <div id="legend"></div>
       <p class="note" id="steps-note"></p>
       <div id="viewer"></div>
@@ -264,8 +267,8 @@ window.showSong = song => {
             key => { spacing = key; localStorage.setItem("viewer-spacing", key); });
     choices("colours", { NOTE: "NOTE colours", RAINBOW: "RAINBOW colours", DETAILED: "Detailed colours" }, colouring,
             key => { colouring = key; localStorage.setItem("viewer-colours", key); });
-    // A switch for the combo marks, the feet, all the patterns at once, and each pattern this
-    // chart has, with how many.
+    // A switch for the combo marks, the feet and the labels; on the next line, all the patterns
+    // at once and each pattern this chart has, with how many.
     const toggle = (label, on, colour, flip) => {
       const button = make("button", { type: "button", textContent: label, onclick: () => { flip(); keepShown(); drawSteps(picked); } });
       button.setAttribute("aria-pressed", on);
@@ -278,9 +281,11 @@ window.showSong = song => {
     const large = layout !== "columns";
     const present = Object.keys(PATTERN_COLOURS).filter(name => counts[name]);
     const all = present.length && present.every(name => shown.patterns.has(name));
-    $("shown").replaceChildren(toggle("Combo", shown.combo, COMBO, () => { shown.combo = !shown.combo; }),
+    $("shown-views").replaceChildren(toggle("Combo", shown.combo, COMBO, () => { shown.combo = !shown.combo; }),
       ...(steps?.feet ? [toggle("Feet", shown.feet, "", () => { shown.feet = !shown.feet; })] : []),
-      ...(steps?.feet && large ? [toggle("Labels", shown.labels, "", () => { shown.labels = !shown.labels; })] : []),
+      ...(steps?.feet && large ? [toggle("Labels", shown.labels, "", () => { shown.labels = !shown.labels; })] : []));
+    $("shown-patterns").hidden = !present.length;
+    $("shown-patterns").replaceChildren(
       ...(present.length ? [toggle("All patterns", all, "", () => present.forEach(name => all ? shown.patterns.delete(name) : shown.patterns.add(name)))] : []),
       ...Object.keys(PATTERN_COLOURS).filter(name => counts[name]).map(name =>
         toggle(`${name} ${counts[name]}`, shown.patterns.has(name), PATTERN_COLOURS[name],
