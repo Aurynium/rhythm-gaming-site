@@ -254,7 +254,7 @@ for (const column of filtered) {
   menu.append(...toggles);
   box.append(button, menu);
   document.getElementById("filters").appendChild(box);
-  menus.push({ button, menu, picked, toggles, show });
+  menus.push({ column, values, button, menu, picked, toggles, show });
   show();
 }
 const ticked = new Set();
@@ -328,7 +328,41 @@ function tableRow(song) {
   return tr;
 }
 
+// The search, filters, checks and sort are kept in the address (after #), so a view can be
+// bookmarked or sent: only what differs from the page's own, so a link stays short. A filter
+// or check is its column's name, once for each value picked ("Era=GOLD&Era=WORLD"); a sort is
+// its columns in order, "-" before one going the other way from lowest first.
+const QUERY = "q", SORT = "sort", PLAIN = JSON.stringify(sorts);
+function saveView() {
+  const view = new URLSearchParams();
+  if (search.value) view.set(QUERY, search.value);
+  for (const { column, values, picked } of menus) for (const value of values) if (picked.has(value)) view.append(column, value);
+  for (const column of checks) if (ticked.has(column)) view.set(column, "Yes");
+  if (JSON.stringify(sorts) !== PLAIN) for (const { column, direction } of sorts) view.append(SORT, (direction < 0 ? "-" : "") + column);
+  const hash = view.toString();
+  if (hash !== location.hash.slice(1)) history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search);
+}
+function loadView() {
+  const view = new URLSearchParams(location.hash.slice(1));
+  search.value = view.get(QUERY) ?? "";
+  for (const { column, values, picked, toggles, show } of menus) {
+    picked.clear();
+    for (const value of view.getAll(column)) if (values.includes(value)) picked.add(value);
+    toggles.forEach((toggle, i) => toggle.setAttribute("aria-pressed", String(picked.has(values[i]))));
+    show();
+  }
+  ticked.clear();
+  checks.forEach((column, i) => {
+    boxes[i].checked = view.get(column) === "Yes";
+    if (boxes[i].checked) ticked.add(column);
+  });
+  const saved = view.getAll(SORT).map(text => (text.startsWith("-") ? { column: text.slice(1), direction: -1 } : { column: text, direction: 1 }))
+    .filter(sort => columns.includes(sort.column));
+  sorts = saved.length ? saved : JSON.parse(PLAIN);
+}
+
 function render() {
+  saveView();
   const query = search.value.toLowerCase();
   const all = brief && !brief.by.some(c => filters[c]?.size) ? briefRows : songs;
   const rows = all.filter(s =>
@@ -369,7 +403,10 @@ for (const column of columns) {
   head.appendChild(th);
 }
 search.oninput = render;
+loadView();
 render();
+// A link or bookmark opened on the page, or the address edited, shows that view.
+addEventListener("hashchange", () => { closeMenus(); loadView(); render(); });
 
 // Each panel opens from its button; Escape, the close button or a click beside it closes it.
 // One with an address is a link that looks like the buttons.
