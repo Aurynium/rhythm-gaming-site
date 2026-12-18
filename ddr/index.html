@@ -330,34 +330,37 @@ function tableRow(song) {
 
 // The search, filters, checks and sort are kept in the address (after #), so a view can be
 // bookmarked or sent: only what differs from the page's own, so a link stays short. A filter
-// or check is its column's name, once for each value picked ("Era=GOLD&Era=WORLD"); a sort is
-// its columns in order, "-" before one going the other way from lowest first.
+// or check is its column's name in lower case, once for each value picked, the value as it
+// is ("flare+level=VIII&era=GOLD"); a sort is its columns in order, "-" before one going the
+// other way from lowest first. Names are read in any case.
 const QUERY = "q", SORT = "sort", PLAIN = JSON.stringify(sorts);
 function saveView() {
   const view = new URLSearchParams();
   if (search.value) view.set(QUERY, search.value);
-  for (const { column, values, picked } of menus) for (const value of values) if (picked.has(value)) view.append(column, value);
-  for (const column of checks) if (ticked.has(column)) view.set(column, "Yes");
+  for (const { column, values, picked } of menus) for (const value of values) if (picked.has(value)) view.append(column.toLowerCase(), value);
+  for (const column of checks) if (ticked.has(column)) view.set(column.toLowerCase(), "Yes");
   if (JSON.stringify(sorts) !== PLAIN) for (const { column, direction } of sorts) view.append(SORT, (direction < 0 ? "-" : "") + column);
   const hash = view.toString();
   if (hash !== location.hash.slice(1)) history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search);
 }
 function loadView() {
-  const view = new URLSearchParams(location.hash.slice(1));
+  const view = new URLSearchParams();
+  for (const [name, value] of new URLSearchParams(location.hash.slice(1))) view.append(name.toLowerCase(), value);
   search.value = view.get(QUERY) ?? "";
   for (const { column, values, picked, toggles, show } of menus) {
     picked.clear();
-    for (const value of view.getAll(column)) if (values.includes(value)) picked.add(value);
+    for (const value of view.getAll(column.toLowerCase())) if (values.includes(value)) picked.add(value);
     toggles.forEach((toggle, i) => toggle.setAttribute("aria-pressed", String(picked.has(values[i]))));
     show();
   }
   ticked.clear();
   checks.forEach((column, i) => {
-    boxes[i].checked = view.get(column) === "Yes";
+    boxes[i].checked = view.get(column.toLowerCase()) === "Yes";
     if (boxes[i].checked) ticked.add(column);
   });
-  const saved = view.getAll(SORT).map(text => (text.startsWith("-") ? { column: text.slice(1), direction: -1 } : { column: text, direction: 1 }))
-    .filter(sort => columns.includes(sort.column));
+  const named = text => columns.find(column => column.toLowerCase() === text.toLowerCase());
+  const saved = view.getAll(SORT).map(text => (text.startsWith("-") ? { column: named(text.slice(1)), direction: -1 } : { column: named(text), direction: 1 }))
+    .filter(sort => sort.column);
   sorts = saved.length ? saved : JSON.parse(PLAIN);
 }
 
