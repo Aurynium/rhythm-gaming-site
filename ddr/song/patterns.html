@@ -20,6 +20,7 @@
   input[type=number] { width: 4.5em; }
   .with-unit { display: flex; align-items: center; gap: .4em; white-space: nowrap; }
   #unit:empty { display: none; }
+  .gimmick-filters .gimmick { margin: 0 .3em 0 0; }
   .examples { padding: .3em 0; }
   #difficulties { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: center; }
   #difficulties label { flex-direction: row; align-items: center; font-weight: bold; color: var(--diff); }
@@ -31,6 +32,9 @@
   .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .n.amount { white-space: normal; }  /* breaks only between its parts (see amountOf) */
   .chart { font-weight: bold; color: var(--diff); white-space: nowrap; }
+  /* The level and its gimmick icons each stay whole; on a phone the icons can go under it. */
+  .chart .level, .chart .icons { white-space: nowrap; }
+  @media (max-width: 560px) { .chart { white-space: normal; } }
   .song a { font-weight: bold; overflow-wrap: anywhere; }
   .artist { display: block; opacity: .75; font-size: .9em; overflow-wrap: anywhere; }
   .bpm { display: block; font-weight: normal; color: CanvasText; opacity: .75; font-size: .9em; white-space: normal; }
@@ -54,6 +58,9 @@
   patterns count how many times they occur; jacks, drills, triples, streams and 16th runs their
   length (in steps, triples or beats); crossovers and freeze steps the steps taken that way. For a
   chart whose BPM changes, the BPM search goes by the one most of its steps are at.</p>
+<p class="note">Beside a chart's level, as on DDR WORLD's song select: <span class="icon-slot"></span> shock arrows,
+  <span class="icon-slot"></span> speed changes (the BPM changing by 5% or more), <span class="icon-slot"></span> stops.
+  The filters for each keep only charts with it, or only those without.</p>
 <form id="filters" onsubmit="return false">
   <label>Song or artist <input id="text" type="search"></label>
   <label>Pattern <select id="pattern"><option value="">Any</option></select></label>
@@ -63,6 +70,11 @@
     <label>to <input id="high" type="number" min="1" max="19" value="19"></label></span>
   <span class="pair"><label>BPM from <input id="bpmlow" type="number" min="1" placeholder="any"></label>
     <label>to <input id="bpmhigh" type="number" min="1" placeholder="any"></label></span>
+  <span class="pair gimmick-filters">
+    <label><span>Shock arrows</span> <select id="shock"><option value="">Any</option><option value="with">With</option><option value="without">Without</option></select></label>
+    <label><span>Speed changes</span> <select id="speed"><option value="">Any</option><option value="with">With</option><option value="without">Without</option></select></label>
+    <label><span>Stops</span> <select id="stop"><option value="">Any</option><option value="with">With</option><option value="without">Without</option></select></label>
+  </span>
   <label>Sort by <select id="sort">
     <option value="count">Most of the pattern</option>
     <option value="rate">Most per 100 steps</option>
@@ -84,6 +96,7 @@
 <dl id="about"></dl>
 <p class="note">A burst is a cluster: each one within 8 beats of the last. Spread is how many start in each
   tenth of the chart, first step to last.</p>
+<script src="gimmicks.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const make = (tag, props = {}, ...children) => {
@@ -93,7 +106,7 @@ const make = (tag, props = {}, ...children) => {
 };
 const DIFFICULTIES = ["BEGINNER", "BASIC", "DIFFICULT", "EXPERT", "CHALLENGE"];
 const PAGE = 100;
-const FIELDS = ["text", "pattern", "least", "low", "high", "bpmlow", "bpmhigh", "sort"];
+const FIELDS = ["text", "pattern", "least", "low", "high", "bpmlow", "bpmhigh", ...GIMMICKS.map(g => g.key), "sort"];
 let data = null, shown = PAGE, DEFAULTS = {};
 const examplesOf = name => `examples.html${name ? `#${encodeURIComponent(name)}` : ""}`;
 // What a row's cells say: the chart's top three patterns (each kept on one line), how much of
@@ -135,7 +148,7 @@ function sizeColumns() {
   // Each column: its cells' class, [tag, class, every value] for each kind of text in it, its headers.
   const columns = [
     ["song", [["a", "", charts.map(c => c[1])], ["span", "artist", charts.map(c => c[2])]], ["Song"]],
-    ["chart", [["span", "", charts.map(c => `${c[3]} ${c[4]}`)], ["span", "bpm", charts.map(bpmOf)]], ["Chart"]],
+    ["chart", [["span", "level", charts.map(c => `${c[3]} ${c[4]}`)], ["span", "bpm", charts.map(bpmOf)]], ["Chart"]],
     ["", [["span", "", ["–", ...charts.map(c => topOf(c[6]))]], ["div", "n amount", counts.map(([c, n, found]) => amountOf(n, found, c[5]))]],
      ["Patterns", ...data.patterns]],
     ["n wide", [["span", "", counts.map(([, , [, bursts, most]]) => burstsOf(bursts, most))]], ["Bursts"]],
@@ -158,6 +171,11 @@ function sizeColumns() {
         cell.appendChild(make("div")).appendChild(make(tag, { className: kind, textContent: text }));
       }
     }
+    // The chart column's widest level with all three gimmick icons after it.
+    if (className === "chart") {
+      cell.append(make("div", {}, make("span", { className: "level", textContent: cell.querySelector(".level").textContent }),
+                       make("span", { className: "icons" }, ...gimmickIcons([1, 1, 1]))));
+    }
     if (className === "wide") cell.append(make("span", { className: "spread" }, ...Array.from({ length: 10 }, () => make("i"))));
     for (const text of headers) cell.append(make("div", { className: "head", textContent: text }));
   }
@@ -166,6 +184,8 @@ function sizeColumns() {
 window.showCharts = loaded => {
   data = loaded;
   for (const name of data.patterns) $("pattern").append(make("option", { value: name, textContent: name }));
+  document.querySelectorAll(".icon-slot").forEach((slot, n) => slot.replaceWith(gimmickIcon(n)));
+  GIMMICKS.forEach((gimmick, n) => $(gimmick.key).labels[0].firstElementChild.prepend(gimmickIcon(n)));
   $("difficulties").replaceChildren(...DIFFICULTIES.map(name =>
     make("label", { className: name }, make("input", { type: "checkbox", value: name, checked: true }), name)));
   $("about").replaceChildren(...data.patterns.flatMap(name => [make("dt", {}, name),
@@ -193,6 +213,7 @@ function draw() {
   const slowest = Number($("bpmlow").value) || 0, fastest = Number($("bpmhigh").value) || Infinity;
   const on = [...$("difficulties").querySelectorAll("input:checked")].map(box => box.value);
   const sort = $("sort").value;
+  const wanted = GIMMICKS.map(gimmick => $(gimmick.key).value);  // "", "with" or "without"
   const choices = new URLSearchParams();
   for (const id of FIELDS) if ($(id).value !== DEFAULTS[id]) choices.set(id, $(id).value);
   if (on.length < DIFFICULTIES.length) choices.set("diff", on.join(","));
@@ -206,6 +227,7 @@ function draw() {
     const bpm = mainBpm(chart);
     return on.includes(chart[3]) && level >= low && level <= high && bpm >= slowest && bpm <= fastest
       && of(chart)[0] >= (pattern < 0 ? 0 : least)
+      && wanted.every((want, n) => !want || (want === "with") === (chart[9]?.[n] > 0))
       && (!text || `${chart[1]} ${chart[2]}`.toLowerCase().includes(text));
   });
   const key = {
@@ -231,7 +253,8 @@ function draw() {
     return make("tr", {},
       make("td", { className: "song" }, make("a", { href: `index.html?id=${id}#Single-${difficulty}`, textContent: title }),
            make("span", { className: "artist", textContent: artist })),
-      make("td", { className: `chart ${difficulty}` }, `${difficulty} ${level}`, make("span", { className: "bpm", textContent: bpmOf(chart) })),
+      make("td", { className: `chart ${difficulty}` }, make("span", { className: "level", textContent: `${difficulty} ${level}` }),
+           make("span", { className: "icons" }, ...gimmickIcons(chart[9])), make("span", { className: "bpm", textContent: bpmOf(chart) })),
       make("td", { className: pattern < 0 ? "" : "n amount" }, pattern < 0 ? topOf(found) || "–" : amountOf(pattern, of(chart), steps)),
       make("td", { className: "n wide" }, pattern < 0 || !count ? "" : burstsOf(bursts, most)),
       make("td", { className: "wide" }, pattern < 0 || !spread ? ""

@@ -39,7 +39,10 @@
   #chart { margin-top: .8em; }
   #chart .head { display: flex; align-items: baseline; gap: .6em; flex-wrap: wrap; }
   #chart .head strong { font-size: 2.2em; color: var(--diff); }
-  #chart .head span { font-size: 1.3em; font-weight: bold; color: var(--diff); }
+  #chart .head > span { font-size: 1.3em; font-weight: bold; color: var(--diff); }
+  /* Its gimmicks beside the level, each icon with its name. */
+  #chart .head .gimmicks { display: flex; flex-wrap: wrap; gap: .2em .9em; }
+  #chart .head .gimmicks .gimmick { margin: 0 .3em 0 0; }
   .best { display: flex; flex-wrap: wrap; gap: .4em 1.6em; margin: .6em 0; }
   .best div { display: flex; flex-direction: column; }
   .best small { opacity: .7; }
@@ -110,6 +113,7 @@
 <p id="missing" hidden>There is no song with this address. It may have left the song list.</p>
 <script src="play_next.js"></script>
 <script src="viewer.js"></script>
+<script src="gimmicks.js"></script>
 <script>
 const STYLES = { Single: "SP", Double: "DP" };
 const DIFFICULTIES = ["BEGINNER", "BASIC", "DIFFICULT", "EXPERT", "CHALLENGE"];
@@ -122,6 +126,8 @@ const make = (tag, props = {}, ...children) => {
 const number = text => (text === "" || text == null ? "" : Number(text).toLocaleString("en-US"));
 const clock = seconds => `${Math.floor(Math.round(seconds) / 60)}:${String(Math.round(seconds) % 60).padStart(2, "0")}`;
 const stat = (name, value) => make("div", {}, make("small", {}, name), make("b", {}, value || "–"));
+// A chart's gimmicks for its icons (see gimmicks.js): rows of shock arrows, speed changes, stops.
+const gimmicksOf = chart => chart.stats && [chart.stats.shocks, chart.stats.speed_changes, chart.stats.stops];
 // How much of a pattern a chart has, from [how many times, amount, the longest] (see
 // patterns.amounts): how many times; for one that goes on as long as it repeats, also its
 // length in all and the longest; for crossovers and freeze steps, the steps taken that way.
@@ -329,7 +335,7 @@ window.showSong = song => {
       const chart = chartOf(picked?.style, name);
       const button = make("button", { type: "button", className: name, disabled: !chart, onclick: () => pick(chart) },
                           name, make("span", { className: "level", textContent: chart?.level || "" }),
-                          ...(chart ? marks(chart) : []));
+                          ...(chart ? [...gimmickIcons(gimmicksOf(chart)), ...marks(chart)] : []));
       button.setAttribute("aria-pressed", chart === picked);
       return button;
     }));
@@ -373,12 +379,17 @@ window.showSong = song => {
   function chartView(chart) {
     const parts = [make("div", { className: "head" },
       make("span", {}, `${chart.style.toUpperCase()} ${chart.difficulty}`),
-      make("strong", {}, chart.level ? `Lv.${chart.level}` : "Lv.?"))];
+      make("strong", {}, chart.level ? `Lv.${chart.level}` : "Lv.?"),
+      make("div", { className: "gimmicks" }, ...GIMMICKS.flatMap((gimmick, n) => {
+        const count = gimmicksOf(chart)?.[n];
+        return count ? [make("span", {}, gimmickIcon(n, count), gimmick.name)] : [];
+      })))];
     if (PlayNext.canEdit()) parts.push(nextRow(chart));
     const found = chart.stats;
     if (found) {
       parts.push(make("div", { className: "best" }, stat("Steps", number(found.steps)), stat("Jumps", number(found.jumps)),
         stat("Freezes", number(found.freezes)), stat("Shocks", number(found.shocks)), stat("Stops", number(found.stops)),
+        stat("Speed changes", number(found.speed_changes)),
         stat("BPM", found.bpm), stat("Length", found.length ? clock(found.length) : ""),
         stat("Peak steps/s", found.peak ? found.peak.toFixed(1) : ""),
         stat("Longest 8ths", found.stream8 ? number(found.stream8) : ""), stat("Longest 16ths", found.stream16 ? number(found.stream16) : "")));
