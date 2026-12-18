@@ -20,7 +20,28 @@
   input[type=number] { width: 4.5em; }
   .with-unit { display: flex; align-items: center; gap: .4em; white-space: nowrap; }
   #unit:empty { display: none; }
-  .gimmick-filters .gimmick { margin: 0 .3em 0 0; }
+  /* Gimmicks: three-way filters stacked under one button, as on the song table. Each is Any
+     (hatched), Yes (a tick: only charts with it) or No (a cross: only those without). */
+  .gimmick-filters { position: relative; }
+  #gimmicks { padding: .25em .6em; cursor: pointer; }
+  #gimmicks::after { content: " \25BE"; }
+  #gimmicks.on { background: Highlight; color: HighlightText; border-color: Highlight; }
+  .menu { position: absolute; z-index: 5; top: calc(100% + .2em); left: 0; display: flex; flex-direction: column;
+    gap: .15em; width: max-content; padding: .5em; background: Canvas; border: 1px solid #8886; border-radius: .4em;
+    box-shadow: 0 .2em .8em #0006; }
+  .menu[hidden] { display: none; }
+  .menu .three { display: flex; align-items: center; gap: .5em; padding: .35em .7em .35em .4em; border: none;
+    border-radius: .3em; background: none; text-align: left; white-space: nowrap; cursor: pointer; }
+  .menu .three:hover { background: #8882; }
+  .three .state { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 1.25em;
+    height: 1.25em; box-sizing: border-box; border: 1px solid #888a; border-radius: .25em; }
+  .three[data-state=""] .state { background: repeating-linear-gradient(45deg, #888a 0 1.5px, transparent 0 5px),
+    repeating-linear-gradient(-45deg, #888a 0 1.5px, transparent 0 5px); }
+  .three[data-state="yes"] .state { background: Highlight; border-color: Highlight; color: HighlightText; }
+  .three[data-state="no"] .state { background: #c62828; border-color: #c62828; color: #fff; }
+  .three .state svg { width: .85em; height: .85em; fill: none; stroke: currentColor; stroke-width: 2.6;
+    stroke-linecap: round; stroke-linejoin: round; }
+  .three .gimmick { margin: 0; }
   .examples { padding: .3em 0; }
   #difficulties { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: center; }
   #difficulties label { flex-direction: row; align-items: center; font-weight: bold; color: var(--diff); }
@@ -60,7 +81,7 @@
   chart whose BPM changes, the BPM search goes by the one most of its steps are at.</p>
 <p class="note">Beside a chart's level, as on DDR WORLD's song select: <span class="icon-slot"></span> shock arrows,
   <span class="icon-slot"></span> speed changes (the BPM changing by 5% or more), <span class="icon-slot"></span> stops.
-  The filters for each keep only charts with it, or only those without.</p>
+  Under Gimmicks, a click on each makes it Yes (only charts with it), then No (only those without), then Any again.</p>
 <form id="filters" onsubmit="return false">
   <label>Song or artist <input id="text" type="search"></label>
   <label>Pattern <select id="pattern"><option value="">Any</option></select></label>
@@ -70,10 +91,10 @@
     <label>to <input id="high" type="number" min="1" max="19" value="19"></label></span>
   <span class="pair"><label>BPM from <input id="bpmlow" type="number" min="1" placeholder="any"></label>
     <label>to <input id="bpmhigh" type="number" min="1" placeholder="any"></label></span>
-  <span class="pair gimmick-filters">
-    <label><span>Shock arrows</span> <select id="shock"><option value="">Any</option><option value="with">With</option><option value="without">Without</option></select></label>
-    <label><span>Speed changes</span> <select id="speed"><option value="">Any</option><option value="with">With</option><option value="without">Without</option></select></label>
-    <label><span>Stops</span> <select id="stop"><option value="">Any</option><option value="with">With</option><option value="without">Without</option></select></label>
+  <span class="gimmick-filters">
+    <input type="hidden" id="shock" value=""><input type="hidden" id="speed" value=""><input type="hidden" id="stop" value="">
+    <button type="button" id="gimmicks" aria-expanded="false">Gimmicks</button>
+    <div id="gimmick-menu" class="menu" aria-label="Gimmicks" hidden></div>
   </span>
   <label>Sort by <select id="sort">
     <option value="count">Most of the pattern</option>
@@ -185,7 +206,7 @@ window.showCharts = loaded => {
   data = loaded;
   for (const name of data.patterns) $("pattern").append(make("option", { value: name, textContent: name }));
   document.querySelectorAll(".icon-slot").forEach((slot, n) => slot.replaceWith(gimmickIcon(n)));
-  GIMMICKS.forEach((gimmick, n) => $(gimmick.key).labels[0].firstElementChild.prepend(gimmickIcon(n)));
+  gimmickMenu();
   $("difficulties").replaceChildren(...DIFFICULTIES.map(name =>
     make("label", { className: name }, make("input", { type: "checkbox", value: name, checked: true }), name)));
   $("about").replaceChildren(...data.patterns.flatMap(name => [make("dt", {}, name),
@@ -195,6 +216,9 @@ window.showCharts = loaded => {
   DEFAULTS = Object.fromEntries(FIELDS.map(id => [id, $(id).value]));
   const saved = new URLSearchParams(location.hash.slice(1));
   for (const id of FIELDS) if (saved.has(id)) $(id).value = saved.get(id);
+  // A gimmick is yes or no ("with" and "without" in links from before).
+  for (const { key } of GIMMICKS) $(key).value = { yes: "yes", with: "yes", no: "no", without: "no" }[$(key).value] ?? "";
+  showGimmicks();
   if (saved.has("diff")) {
     const on = saved.get("diff").split(",");
     $("difficulties").querySelectorAll("input").forEach(box => { box.checked = on.includes(box.value); });
@@ -205,6 +229,55 @@ window.showCharts = loaded => {
   draw();
 };
 
+// Gimmicks, under their button: each goes Any, Yes, No and back to Any, a click or tap at a
+// time, kept in the hidden fields (shock, speed, stop) that the address saves.
+const NEXT = { "": "yes", yes: "no", no: "" };
+const TITLES = { "": "Any: click for only the charts with it", yes: "Only the charts with it: click for only those without",
+                 no: "Only the charts without it: click for any" };
+const MARKS = { "": "", yes: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.6 6.6 12 13 4.6"/></svg>',
+                no: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6"/></svg>' };
+function gimmickMenu() {
+  $("gimmick-menu").replaceChildren(...GIMMICKS.map((gimmick, n) => {
+    const item = make("button", { type: "button", className: "three" }, make("span", { className: "state" }), gimmickIcon(n), gimmick.name);
+    item.onclick = () => {
+      $(gimmick.key).value = NEXT[$(gimmick.key).value];
+      showGimmicks();
+      shown = PAGE;
+      draw();
+    };
+    return item;
+  }));
+  const button = $("gimmicks"), menu = $("gimmick-menu");
+  const close = () => { menu.hidden = true; button.setAttribute("aria-expanded", "false"); };
+  button.onclick = () => {
+    menu.hidden = !menu.hidden;
+    button.setAttribute("aria-expanded", String(!menu.hidden));
+    // Open to the left when there is no room to the right.
+    menu.style.left = menu.style.right = "";
+    if (!menu.hidden && menu.getBoundingClientRect().right > document.documentElement.clientWidth) {
+      menu.style.left = "auto";
+      menu.style.right = "0";
+    }
+  };
+  document.addEventListener("click", event => { if (!event.target.closest(".gimmick-filters")) close(); });
+  document.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
+}
+// The button names what is picked: one by name, more by how many.
+function showGimmicks() {
+  const items = $("gimmick-menu").children;
+  GIMMICKS.forEach((gimmick, n) => {
+    const state = $(gimmick.key).value;
+    items[n].dataset.state = state;
+    items[n].firstChild.innerHTML = MARKS[state];
+    items[n].title = TITLES[state];
+    items[n].setAttribute("aria-label", `${gimmick.name}: ${{ "": "Any", yes: "Yes", no: "No" }[state]}`);
+  });
+  const picked = GIMMICKS.filter(gimmick => $(gimmick.key).value);
+  $("gimmicks").textContent = !picked.length ? "Gimmicks" : picked.length > 1 ? `Gimmicks: ${picked.length} picked`
+    : `Gimmicks: ${$(picked[0].key).value === "yes" ? picked[0].name : `no ${picked[0].name.toLowerCase()}`}`;
+  $("gimmicks").classList.toggle("on", picked.length > 0);
+}
+
 function draw() {
   const text = $("text").value.trim().toLowerCase();
   const pattern = data.patterns.indexOf($("pattern").value);
@@ -213,7 +286,7 @@ function draw() {
   const slowest = Number($("bpmlow").value) || 0, fastest = Number($("bpmhigh").value) || Infinity;
   const on = [...$("difficulties").querySelectorAll("input:checked")].map(box => box.value);
   const sort = $("sort").value;
-  const wanted = GIMMICKS.map(gimmick => $(gimmick.key).value);  // "", "with" or "without"
+  const wanted = GIMMICKS.map(gimmick => $(gimmick.key).value);  // "", "yes" or "no"
   const choices = new URLSearchParams();
   for (const id of FIELDS) if ($(id).value !== DEFAULTS[id]) choices.set(id, $(id).value);
   if (on.length < DIFFICULTIES.length) choices.set("diff", on.join(","));
@@ -227,7 +300,7 @@ function draw() {
     const bpm = mainBpm(chart);
     return on.includes(chart[3]) && level >= low && level <= high && bpm >= slowest && bpm <= fastest
       && of(chart)[0] >= (pattern < 0 ? 0 : least)
-      && wanted.every((want, n) => !want || (want === "with") === (chart[9]?.[n] > 0))
+      && wanted.every((want, n) => !want || (want === "yes") === (chart[9]?.[n] > 0))
       && (!text || `${chart[1]} ${chart[2]}`.toLowerCase().includes(text));
   });
   const key = {
