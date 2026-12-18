@@ -33,6 +33,8 @@
     background: Canvas; color: CanvasText; cursor: pointer; }
   button:disabled { opacity: .5; cursor: default; }
   .side { grid-column: 3; grid-row: 1 / span 3; display: flex; flex-direction: column; align-items: flex-end; gap: .3em; }
+  .moves { display: flex; gap: .3em; }
+  .moves .arrow { padding: .3em .55em; }
 </style>
 </head>
 <body>
@@ -41,9 +43,9 @@
 <p id="status" class="note"></p>
 <ul id="list"></ul>
 <p id="empty" class="note" hidden>Nothing yet.</p>
-<p class="note">Add a chart from its song page: pick the chart, then Play Next. Adding and
-  removing work on a device where the Upload page has its token; anywhere else this list is as
-  of the last time the PC published the site.</p>
+<p class="note">Add a chart from its song page: pick the chart, then Play Next. Adding,
+  removing and moving charts up and down work on a device where the Upload page has its token;
+  anywhere else this list is as of the last time the PC published the site.</p>
 <script src="play_next.js"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -84,6 +86,25 @@ function facts(entry) {
   return line;
 }
 
+// A button that changes the list and shows it as saved. The list's buttons wait while one
+// change saves, so changes don't cross.
+function change(text, title, disabled, save) {
+  const button = make("button", { type: "button", textContent: text, title, disabled,
+    className: text.length === 1 ? "arrow" : "",
+    onclick: async () => {
+      const buttons = [...$("list").querySelectorAll("button")], was = buttons.map(b => b.disabled);
+      buttons.forEach(b => { b.disabled = true; });
+      try {
+        show(await save(), true);
+      } catch (error) {
+        buttons.forEach((b, n) => { b.disabled = was[n]; });
+        $("status").textContent = `Couldn't change the list: ${error.message}.`;
+      }
+    } });
+  button.setAttribute("aria-label", title);
+  return button;
+}
+
 function show(list, live) {
   $("empty").hidden = list.length > 0;
   $("list").replaceChildren(...list.map(entry => {
@@ -92,16 +113,11 @@ function show(list, live) {
       make("span", { className: `chart ${entry.difficulty}` },
            `${entry.style === "Double" ? "DP" : "SP"} ${entry.difficulty}${entry.level ? ` ${entry.level}` : ""}`));
     if (live) {
-      side.append(make("button", { type: "button", textContent: "Remove", title: "Take it off the list (a logged play of it does this too)",
-        onclick: async event => {
-          event.target.disabled = true;
-          try {
-            show(await PlayNext.remove(entry), true);
-          } catch (error) {
-            event.target.disabled = false;
-            $("status").textContent = `Couldn't change the list: ${error.message}.`;
-          }
-        } }));
+      const at = list.indexOf(entry);
+      side.append(make("div", { className: "moves" },
+        change("↑", "Move it up the list", at === 0, () => PlayNext.move(entry, -1)),
+        change("↓", "Move it down the list", at === list.length - 1, () => PlayNext.move(entry, 1)),
+        change("Remove", "Take it off the list (a logged play of it does this too)", false, () => PlayNext.remove(entry))));
     }
     return make("li", {}, make("a", { className: "song", href: link, textContent: entry.title }), side,
                 make("span", { className: "artist", textContent: entry.artist }), facts(entry),

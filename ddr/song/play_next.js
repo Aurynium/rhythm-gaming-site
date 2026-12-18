@@ -63,5 +63,14 @@ const PlayNext = (() => {
                        `Play next: ${chart.title} ${chart.style} ${chart.difficulty}`),
     remove: chart => save(list => list.filter(entry => !same(entry, chart)),
                           `Removed from Play Next: ${chart.title} ${chart.style} ${chart.difficulty}`),
+    // Move a chart up (by -1) or down (by 1) the list.
+    move: (chart, by) => save(list => {
+      const from = list.findIndex(entry => same(entry, chart)), to = from + by;
+      if (from < 0 || to < 0 || to >= list.length) return list;
+      const moved = [...list];
+      moved.splice(to, 0, ...moved.splice(from, 1));
+      return moved;
+    }, `Play Next: moved ${chart.title} ${chart.style} ${chart.difficulty} ${by < 0 ? "up" : "down"}`),
   };
 })();
+window.PlayNext = PlayNext;  // for the song table (see listed in shared/songtable.py)

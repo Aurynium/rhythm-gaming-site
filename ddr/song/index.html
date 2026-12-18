@@ -52,6 +52,22 @@
   .n { text-align: right; font-variant-numeric: tabular-nums; }
   tr.now td { font-weight: bold; }
   .note { opacity: .7; }
+  /* The steps-per-second graph: the chart's colour for its line and a wash under it, hairline
+     grid, the average dashed, a crosshair and readout where the pointer is. */
+  .density { position: relative; margin: .4em 0 1em; }
+  .density svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
+  .density svg:focus { outline: none; }
+  .density svg:focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; }
+  .density text { fill: currentColor; opacity: .7; font-size: .8rem; }
+  .density .grid { stroke: #8885; stroke-width: 1; }
+  .density .average { stroke: CanvasText; stroke-opacity: .6; stroke-width: 1.5; stroke-dasharray: 6 4; }
+  .density .line { fill: none; stroke: var(--diff); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .density .wash { fill: var(--diff); fill-opacity: .1; stroke: none; }
+  .density .cross { stroke: CanvasText; stroke-opacity: .5; stroke-width: 1; }
+  .density .dot { fill: var(--diff); stroke: Canvas; stroke-width: 2; }
+  .density .readout { position: absolute; top: 0; pointer-events: none; background: Canvas; border: 1px solid #8888;
+    border-radius: .3em; padding: .15em .45em; font-size: .85rem; white-space: nowrap; }
+  .density .readout small { opacity: .7; margin-left: .3em; }
   #missing { margin-top: 2em; }
   #steps { margin-top: 2em; }
   /* Hide or Show beside the Steps heading folds the viewer away; it starts shown. */
@@ -374,7 +390,100 @@ window.showSong = song => {
     return make("div", { className: "next-row" }, button, note);
   }
 
-  // A chart: its level and what its simfile holds, your best and plays, where it stands in
+  // Steps per second through a chart (stats.density: at each second from its first step, over
+// the two seconds around it), drawn to the width it's given and again when that changes. The
+// time is the song's; the dashed line is the chart's average, named in the caption.
+const SVG = "http://www.w3.org/2000/svg";
+const shape = (tag, attributes = {}) => {
+  const element = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+  return element;
+};
+function densityGraph(stats) {
+  const values = stats.density, first = stats.first || 0;
+  const box = make("div", { className: "density" });
+  const svg = shape("svg", { role: "img", tabindex: "0" });
+  const readout = make("div", { className: "readout", hidden: true });
+  const peakAt = values.indexOf(Math.max(...values));
+  svg.setAttribute("aria-label", `Steps per second through the chart: the most, ${values[peakAt]}, at ${clock(first + peakAt)};`
+    + ` ${stats.average} on average. Arrow keys read it second by second.`);
+  box.append(make("small", { className: "note" }, "Steps per second through the chart"
+                   + (stats.average ? `; dashed, its average (${stats.average})` : "")), svg, readout);
+  let place = null, at = null;
+  function draw() {
+    const width = box.clientWidth;
+    if (!width) return;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const left = 1.8 * rem, right = 0.6 * rem, top = 0.8 * rem, bottom = 1.5 * rem, height = 7.5 * rem;
+    const most = Math.max(...values, stats.average || 0, 1);
+    const step = [1, 2, 4, 5, 10, 20].find(s => most / s <= 4) || 20;
+    const ceiling = Math.ceil(most / step) * step;
+    const x = k => left + (width - left - right) * k / (values.length - 1);
+    const y = value => top + (height - top - bottom) * (1 - value / ceiling);
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+    svg.setAttribute("height", height);
+    const parts = [];
+    for (let value = 0; value <= ceiling; value += step) {
+      parts.push(shape("line", { class: "grid", x1: left, x2: width - right, y1: y(value), y2: y(value) }));
+      parts.push(Object.assign(shape("text", { x: left - 0.4 * rem, y: y(value), "text-anchor": "end", "dominant-baseline": "middle" }),
+                               { textContent: value }));
+    }
+    // Song time, every 30 seconds (every 15 for a short chart, every minute for a long one).
+    const last = first + values.length - 1, span = last - first;
+    const every = span < 60 ? 15 : span > 240 ? 60 : 30;
+    for (let time = Math.ceil(first / every) * every; time <= last; time += every) {
+      parts.push(Object.assign(shape("text", { x: x(time - first), y: height - 0.2 * rem, "text-anchor": "middle" }),
+                               { textContent: clock(time) }));
+    }
+    const points = values.map((value, k) => `${x(k).toFixed(1)},${y(value).toFixed(1)}`);
+    parts.push(shape("path", { class: "wash", d: `M${x(0)},${y(0)}L${points.join("L")}L${x(values.length - 1)},${y(0)}Z` }));
+    if (stats.average) {  // named in the caption, so no label sits on the line
+      parts.push(shape("line", { class: "average", x1: left, x2: width - right, y1: y(stats.average), y2: y(stats.average) }));
+    }
+    parts.push(shape("path", { class: "line", d: `M${points.join("L")}` }));
+    const cross = shape("line", { class: "cross", y1: top, y2: height - bottom, visibility: "hidden" });
+    const dot = shape("circle", { class: "dot", r: 4, visibility: "hidden" });
+    parts.push(cross, dot);
+    svg.replaceChildren(...parts);
+    place = k => {
+      at = k;
+      const shown = k != null;
+      cross.setAttribute("visibility", shown ? "visible" : "hidden");
+      dot.setAttribute("visibility", shown ? "visible" : "hidden");
+      readout.hidden = !shown;
+      if (!shown) return;
+      cross.setAttribute("x1", x(k));
+      cross.setAttribute("x2", x(k));
+      dot.setAttribute("cx", x(k));
+      dot.setAttribute("cy", y(values[k]));
+      readout.replaceChildren(make("strong", {}, `${values[k]} steps/s`), make("small", {}, `at ${clock(first + k)}`));
+      const room = box.clientWidth - readout.offsetWidth;
+      readout.style.left = `${Math.max(0, Math.min(room, x(k) - readout.offsetWidth / 2))}px`;
+      readout.style.top = `${svg.offsetTop - readout.offsetHeight - 2}px`;
+    };
+    if (at != null) place(at);
+  }
+  // The crosshair finds the nearest second to the pointer; arrow keys move it.
+  svg.addEventListener("pointermove", event => {
+    const bounds = svg.getBoundingClientRect(), rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const left = 1.8 * rem, right = 0.6 * rem;
+    const k = Math.round((event.clientX - bounds.left - left) / (bounds.width - left - right) * (values.length - 1));
+    place?.(Math.max(0, Math.min(values.length - 1, k)));
+  });
+  svg.addEventListener("pointerleave", () => place?.(null));
+  svg.addEventListener("focus", () => place?.(at ?? peakAt));
+  svg.addEventListener("blur", () => place?.(null));
+  svg.addEventListener("keydown", event => {
+    const by = { ArrowLeft: -1, ArrowRight: 1, PageDown: 10, PageUp: -10 }[event.key];
+    if (by == null) return;
+    event.preventDefault();
+    place?.(Math.max(0, Math.min(values.length - 1, (at ?? peakAt) + by)));
+  });
+  new ResizeObserver(draw).observe(box);
+  return box;
+}
+
+// A chart: its level and what its simfile holds, your best and plays, where it stands in
   // your era, and what each flare gauge earns.
   function chartView(chart) {
     const parts = [make("div", { className: "head" },
@@ -394,6 +503,7 @@ window.showSong = song => {
         stat("Peak steps/s", found.peak ? found.peak.toFixed(1) : ""),
         stat("Longest 8ths", found.stream8 ? number(found.stream8) : ""), stat("Longest 16ths", found.stream16 ? number(found.stream16) : "")));
     }
+    if (found?.density?.length > 1) parts.push(densityGraph(found));
     if (chart.patterns) {
       const found = Object.entries(chart.patterns);
       parts.push(make("p", { className: "patterns" }, make("small", { className: "note" }, "Patterns (first pass): "),
