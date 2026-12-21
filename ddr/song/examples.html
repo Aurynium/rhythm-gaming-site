@@ -15,7 +15,9 @@
   .note { opacity: .7; }
   button { font: inherit; padding: .3em .7em; border: 1px solid #8888; border-radius: .3em;
     background: Canvas; color: CanvasText; cursor: pointer; }
-  #names { display: flex; flex-wrap: wrap; gap: .3em; margin: .6em 0; }
+  #names { display: flex; flex-direction: column; gap: .4em; margin: .6em 0; }
+  #names .group { display: flex; flex-wrap: wrap; gap: .3em; align-items: center; }
+  #names .group-name { min-width: 8.5em; font-size: .85em; font-weight: bold; opacity: .7; }
   #names button { border-left: .35em solid var(--mark, #888); }
   #names button[aria-pressed="true"] { background: CanvasText; color: Canvas; }
   #cards { display: flex; flex-wrap: wrap; gap: 1.2em; align-items: flex-start; margin: 1em 0; }
@@ -25,6 +27,7 @@
   @media (max-width: 560px) {
     .card { width: 100%; flex-direction: row-reverse; align-items: flex-start; gap: 1em; }
     .card .info { flex: 1; min-width: 0; }
+    #names .group-name { width: 100%; }
   }
   .card .levels { font-size: .85em; font-weight: bold; opacity: .7; }
   .card .song { font-weight: bold; overflow-wrap: anywhere; }
@@ -44,8 +47,10 @@
 <nav><a href="../">&larr; DDR songs</a><a href="patterns.html">Patterns</a><a href="next.html">Play Next</a></nav>
 <h1>Pattern examples</h1>
 <p class="note">Each pattern the first pass finds, shown where it finds it in a chart at each band of levels:
-  charts you've played first. Pick a pattern to see it.</p>
-<div id="names" role="group" aria-label="Pattern"></div>
+  charts you've played first. Pick a pattern to see it. Chart-based patterns are in the arrows and
+  their timing, however you step them; footing-based ones are in the feet worked out for each arrow,
+  so they're only as right as that footing.</p>
+<div id="names"></div>
 <h2 id="name"></h2>
 <p id="about"></p>
 <div id="cards"></div>
@@ -99,11 +104,17 @@ window.showExamples = loaded => {
 function pick(pattern, keep = true) {
   name = pattern;
   if (keep) history.replaceState(null, "", `#${encodeURIComponent(name)}`);
-  $("names").replaceChildren(...data.patterns.map(other => {
-    const button = make("button", { type: "button", textContent: other, onclick: () => pick(other) });
-    button.style.setProperty("--mark", PATTERN_COLOURS[other] || "#888");
-    button.setAttribute("aria-pressed", other === name);
-    return button;
+  $("names").replaceChildren(...patternGroups(data.patterns).map(([group, about, names]) => {
+    const row = make("div", { className: "group" }, make("span", { className: "group-name", textContent: group, title: about }),
+      ...names.map(other => {
+        const button = make("button", { type: "button", textContent: other, onclick: () => pick(other) });
+        button.style.setProperty("--mark", PATTERN_COLOURS[other] || "#888");
+        button.setAttribute("aria-pressed", other === name);
+        return button;
+      }));
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", group);
+    return row;
   }));
   $("name").textContent = name;
   $("name").style.setProperty("--mark", PATTERN_COLOURS[name] || "#888");

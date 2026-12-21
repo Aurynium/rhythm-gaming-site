@@ -85,6 +85,7 @@
   #viewer .callout.lit text { font-weight: bold; }
   #viewer .callout.lit polyline { stroke-width: 3; }
   #shown button { border-left: .35em solid var(--mark, #888); }
+  #shown button.group { font-weight: bold; border-left-width: 1px; min-width: 9em; }
   .patterns { margin: .4em 0; }
   #legend { display: flex; flex-wrap: wrap; gap: .2em .9em; font-size: .9em; margin: .3em 0; }
   #legend i { display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin-right: .3em; vertical-align: -.05em; }
@@ -113,7 +114,7 @@
       <div id="colours" class="row" role="group" aria-label="Arrow colours"></div>
       <div id="shown">
         <div id="shown-views" class="row" role="group" aria-label="Show"></div>
-        <div id="shown-patterns" class="row" role="group" aria-label="Patterns shown"></div>
+        <div id="shown-patterns"></div>
       </div>
       <div id="legend"></div>
       <p class="note" id="steps-note"></p>
@@ -148,7 +149,7 @@ const gimmicksOf = chart => chart.stats && [chart.stats.shocks, chart.stats.spee
 // How much of a pattern a chart has, from [how many times, amount, the longest] (see
 // patterns.amounts): how many times; for one that goes on as long as it repeats, also its
 // length in all and the longest; for crossovers and freeze steps, the steps taken that way.
-const AMOUNTS = {"crossover": ["steps", "steps"], "half-spin": ["times", ""], "spin": ["times", ""], "scooby": ["times", ""], "footswitch": ["times", ""], "jack": ["length", "steps"], "drill": ["length", "steps"], "candle": ["times", ""], "gallop": ["times", ""], "staircase": ["times", ""], "triples": ["length", "triples"], "bracket": ["times", ""], "freeze steps": ["steps", "steps"], "stream": ["length", "beats"], "16th run": ["length", "steps"]};
+const AMOUNTS = {"jack": ["length", "steps"], "drill": ["length", "steps"], "candle": ["times", ""], "gallop": ["times", ""], "staircase": ["times", ""], "triples": ["length", "triples"], "freeze steps": ["steps", "steps"], "stream": ["length", "beats"], "16th run": ["length", "steps"], "crossover": ["steps", "steps"], "half-spin": ["times", ""], "spin": ["times", ""], "scooby": ["times", ""], "footswitch": ["times", ""], "bracket": ["times", ""]};
 const amount = n => Number(n.toFixed(2)).toLocaleString("en-US");
 function patternText(name, [count, all, longest]) {
   const [kind, unit] = AMOUNTS[name] || ["times", ""];
@@ -306,13 +307,21 @@ window.showSong = song => {
     const all = present.length && present.every(name => shown.patterns.has(name));
     $("shown-views").replaceChildren(toggle("Combo", shown.combo, COMBO, () => { shown.combo = !shown.combo; }),
       ...(steps?.feet ? [toggle("Feet", shown.feet, "", () => { shown.feet = !shown.feet; })] : []),
-      ...(steps?.feet && large ? [toggle("Labels", shown.labels, "", () => { shown.labels = !shown.labels; })] : []));
+      ...(steps?.feet && large ? [toggle("Labels", shown.labels, "", () => { shown.labels = !shown.labels; })] : []),
+      ...(present.length ? [toggle("All patterns", all, "", () => present.forEach(name => all ? shown.patterns.delete(name) : shown.patterns.add(name)))] : []));
     $("shown-patterns").hidden = !present.length;
-    $("shown-patterns").replaceChildren(
-      ...(present.length ? [toggle("All patterns", all, "", () => present.forEach(name => all ? shown.patterns.delete(name) : shown.patterns.add(name)))] : []),
-      ...Object.keys(PATTERN_COLOURS).filter(name => counts[name]).map(name =>
+    $("shown-patterns").replaceChildren(...patternGroups(present).map(([group, about, names]) => {
+      const on = names.every(name => shown.patterns.has(name));
+      const head = toggle(group, on, "", () => names.forEach(name => on ? shown.patterns.delete(name) : shown.patterns.add(name)));
+      head.classList.add("group");
+      head.title = `${group}: ${about}. Shows or hides them all.`;
+      const row = make("div", { className: "row" }, head, ...names.map(name =>
         toggle(`${name} ${counts[name]}`, shown.patterns.has(name), PATTERN_COLOURS[name],
                () => shown.patterns.has(name) ? shown.patterns.delete(name) : shown.patterns.add(name))));
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", `${group} patterns shown`);
+      return row;
+    }));
     const drawn = steps && chartSteps(steps);
     // The legend names only what the chart has: its kinds of note, freezes, rolls and shocks, BPM changes and stops.
     const colours = COLOURINGS[colouring];
@@ -535,9 +544,10 @@ function densityGraph(stats, steps) {
       parts.push(densityGraph(found, notes?.charts.find(c => c.style === chart.style && c.difficulty === chart.difficulty)));
     }
     if (chart.patterns) {
-      const found = Object.entries(chart.patterns);
-      parts.push(make("p", { className: "patterns" }, make("small", { className: "note" }, "Patterns (first pass): "),
-        found.length ? found.map(([name, amounts]) => patternText(name, amounts)).join(" · ") : "none found"));
+      const groups = patternGroups(Object.keys(PATTERN_COLOURS).filter(name => chart.patterns[name]));
+      parts.push(...(groups.length ? groups : [["Patterns", "", []]]).map(([group, about, names], n) =>
+        make("p", { className: "patterns", title: about }, make("small", { className: "note" }, `${group}${n ? "" : " (first pass)"}: `),
+          names.length ? names.map(name => patternText(name, chart.patterns[name])).join(" · ") : "none found")));
     }
     const best = chart.best;
     if (best) {

@@ -114,7 +114,7 @@
 </table>
 <button id="more" type="button" hidden>Show more</button>
 <h2>What each pattern is</h2>
-<dl id="about"></dl>
+<div id="about"></div>
 <p class="note">A burst is a cluster: each one within 8 beats of the last. Spread is how many start in each
   tenth of the chart, first step to last.</p>
 <script src="gimmicks.js"></script>
@@ -204,13 +204,16 @@ function sizeColumns() {
 
 window.showCharts = loaded => {
   data = loaded;
-  for (const name of data.patterns) $("pattern").append(make("option", { value: name, textContent: name }));
+  $("pattern").append(...data.groups.map(([group, , names]) =>
+    make("optgroup", { label: group }, ...names.map(name => make("option", { value: name, textContent: name })))));
   document.querySelectorAll(".icon-slot").forEach((slot, n) => slot.replaceWith(gimmickIcon(n)));
   gimmickMenu();
   $("difficulties").replaceChildren(...DIFFICULTIES.map(name =>
     make("label", { className: name }, make("input", { type: "checkbox", value: name, checked: true }), name)));
-  $("about").replaceChildren(...data.patterns.flatMap(name => [make("dt", {}, name),
-    make("dd", {}, `${data.about[name]} `, make("a", { href: examplesOf(name), textContent: "Examples" }))]));
+  $("about").replaceChildren(...data.groups.flatMap(([group, about, names]) => [
+    make("h3", {}, group), make("p", { className: "note" }, `Patterns ${about}.`),
+    make("dl", {}, ...names.flatMap(name => [make("dt", {}, name),
+      make("dd", {}, `${data.about[name]} `, make("a", { href: examplesOf(name), textContent: "Examples" }))]))]));
   // The choices are kept in the address, so a search can be bookmarked or sent: only those
   // changed from the form's own, so a link stays short and says just what the search is.
   DEFAULTS = Object.fromEntries(FIELDS.map(id => [id, $(id).value]));

@@ -26,11 +26,19 @@ const noteKind = (at, colours) => colours.findIndex(([fits]) => fits(at));
 const COMBO = "#8e44ad";  // the colour of the combo marks
 const SPACINGS = { Compact: 1.25, Normal: 2, Wide: 3.5 };
 const LAYOUTS = { columns: "Columns", left: "Large, left", right: "Large, right" };
-// Each pattern's colour where the viewer shows it (see patterns.PATTERNS).
-const PATTERN_COLOURS = { crossover: "#ff7f0e", "half-spin": "#d62728", spin: "#8c1d40", scooby: "#393b79",
-  footswitch: "#9467bd", jack: "#8c564b", drill: "#e377c2", candle: "#17becf", gallop: "#bcbd22",
-  staircase: "#2ca02c", triples: "#637939", bracket: "#7f7f7f", "freeze steps": "#1f77b4", stream: "#6baed6",
-  "16th run": "#ff9896" };
+// Each pattern's colour where the viewer shows it, in patterns.PATTERNS' order: those in the
+// chart, then those in the footing (patterns.FOOTING).
+const PATTERN_COLOURS = { jack: "#8c564b", drill: "#e377c2", candle: "#17becf", gallop: "#bcbd22",
+  staircase: "#2ca02c", triples: "#637939", "freeze steps": "#1f77b4", stream: "#6baed6", "16th run": "#ff9896",
+  crossover: "#ff7f0e", "half-spin": "#d62728", spin: "#8c1d40", scooby: "#393b79", footswitch: "#9467bd",
+  bracket: "#7f7f7f" };
+const FOOTING_PATTERNS = new Set(["crossover", "half-spin", "spin", "scooby", "footswitch", "bracket"]);
+// Pattern names as [[group, what it is, names], ...]: those in the chart, then those in the
+// footing, leaving out a group with none (patterns.grouped).
+const PATTERN_GROUPS = [["Chart-based", "in the arrows and their timing, however they're stepped"],
+  ["Footing-based", "in how the feet worked out for each arrow take them"]];
+const patternGroups = names => PATTERN_GROUPS.map(([group, about], n) =>
+  [group, about, names.filter(name => FOOTING_PATTERNS.has(name) === (n === 1))]).filter(([, , some]) => some.length);
 const TURN = [-90, 180, 0, 90];  // left, down, up, right: how far the up arrow turns
 const ARROW = "M0,-.44L.44,0L.17,0L.17,.44L-.17,.44L-.17,0L-.44,0Z";
 // A position as measure:beat, a part of a beat as a decimal ("12:3.5") or else a fraction ("12:3+1/3").
