@@ -35,7 +35,7 @@ const PATTERN_COLOURS = { jack: "#8c564b", drill: "#e377c2", candle: "#17becf", 
 const FOOTING_PATTERNS = new Set(["crossover", "half-spin", "spin", "scooby", "footswitch", "bracket"]);
 // Pattern names as [[group, what it is, names], ...]: those in the chart, then those in the
 // footing, leaving out a group with none (patterns.grouped).
-const PATTERN_GROUPS = [["Chart-based", "in the arrows and their timing, however they're stepped"],
+const PATTERN_GROUPS = [["Chart-based", "in the arrows and their timing"],
   ["Footing-based", "in how the feet worked out for each arrow take them"]];
 const patternGroups = names => PATTERN_GROUPS.map(([group, about], n) =>
   [group, about, names.filter(name => FOOTING_PATTERNS.has(name) === (n === 1))]).filter(([, , some]) => some.length);
