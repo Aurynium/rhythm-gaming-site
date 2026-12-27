@@ -70,16 +70,6 @@ showPlayNext([
   "at": "20261218-013618"
  },
  {
-  "id": "a98c7398",
-  "title": "嘆きの樹",
-  "artist": "金獅子",
-  "style": "Single",
-  "difficulty": "DIFFICULT",
-  "level": "12",
-  "added": "2026-12-18",
-  "at": "20261218-015339"
- },
- {
   "id": "73fcfe7a",
   "title": "海神",
   "artist": "兎々",
