@@ -43,8 +43,9 @@
     stroke-linecap: round; stroke-linejoin: round; }
   .three .gimmick { margin: 0; }
   .examples { padding: .3em 0; }
-  #difficulties { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: center; }
-  #difficulties label { flex-direction: row; align-items: center; font-weight: bold; color: var(--diff); }
+  #difficulties, #eras { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: center; }
+  #difficulties label, #eras label { flex-direction: row; align-items: center; font-weight: bold; color: var(--diff); }
+  #eras .name { font-weight: normal; }
   .BEGINNER { --diff: #2aa3d0; } .BASIC { --diff: #b88f00; } .DIFFICULT { --diff: #d2382f; }
   .EXPERT { --diff: #2e9b46; } .CHALLENGE { --diff: #a046c4; }
   table { border-collapse: collapse; width: 100%; margin: .6em 0; }
@@ -105,6 +106,7 @@
     <option value="title">Title</option>
   </select></label>
   <div id="difficulties"></div>
+  <div id="eras" role="group" aria-label="Era"></div>
 </form>
 <p id="count" class="note"></p>
 <table>
@@ -210,6 +212,9 @@ window.showCharts = loaded => {
   gimmickMenu();
   $("difficulties").replaceChildren(...DIFFICULTIES.map(name =>
     make("label", { className: name }, make("input", { type: "checkbox", value: name, checked: true }), name)));
+  // Eras as on the song table, by the game that added the song.
+  $("eras").replaceChildren(make("span", { className: "name" }, "Era:"), ...data.eras.map(name =>
+    make("label", {}, make("input", { type: "checkbox", value: name, checked: true }), name)));
   $("about").replaceChildren(...data.groups.flatMap(([group, about, names]) => [
     make("h3", {}, group), make("p", { className: "note" }, `Patterns ${about}.`),
     make("dl", {}, ...names.flatMap(name => [make("dt", {}, name),
@@ -225,6 +230,10 @@ window.showCharts = loaded => {
   if (saved.has("diff")) {
     const on = saved.get("diff").split(",");
     $("difficulties").querySelectorAll("input").forEach(box => { box.checked = on.includes(box.value); });
+  }
+  if (saved.has("era")) {
+    const on = saved.get("era").toUpperCase().split(",");
+    $("eras").querySelectorAll("input").forEach(box => { box.checked = on.includes(box.value); });
   }
   $("filters").addEventListener("input", () => { shown = PAGE; draw(); });
   $("more").onclick = () => { shown += PAGE; draw(); };
@@ -255,11 +264,11 @@ function gimmickMenu() {
   button.onclick = () => {
     menu.hidden = !menu.hidden;
     button.setAttribute("aria-expanded", String(!menu.hidden));
-    // Open to the left when there is no room to the right.
-    menu.style.left = menu.style.right = "";
-    if (!menu.hidden && menu.getBoundingClientRect().right > document.documentElement.clientWidth) {
-      menu.style.left = "auto";
-      menu.style.right = "0";
+    // Under the button, moved left or right as far as it must to stay on the screen.
+    if (!menu.hidden) {
+      menu.style.left = "0px";
+      const { left, right } = menu.getBoundingClientRect(), width = document.documentElement.clientWidth;
+      menu.style.left = `${Math.max(6 - left, Math.min(0, width - 6 - right))}px`;
     }
   };
   document.addEventListener("click", event => { if (!event.target.closest(".gimmick-filters")) close(); });
@@ -288,11 +297,14 @@ function draw() {
   const low = Number($("low").value) || 1, high = Number($("high").value) || 19;
   const slowest = Number($("bpmlow").value) || 0, fastest = Number($("bpmhigh").value) || Infinity;
   const on = [...$("difficulties").querySelectorAll("input:checked")].map(box => box.value);
+  const eras = [...$("eras").querySelectorAll("input:checked")].map(box => box.value);
+  const anyEra = eras.length === data.eras.length;  // songs from a game in no era too
   const sort = $("sort").value;
   const wanted = GIMMICKS.map(gimmick => $(gimmick.key).value);  // "", "yes" or "no"
   const choices = new URLSearchParams();
   for (const id of FIELDS) if ($(id).value !== DEFAULTS[id]) choices.set(id, $(id).value);
   if (on.length < DIFFICULTIES.length) choices.set("diff", on.join(","));
+  if (!anyEra) choices.set("era", eras.join(","));
   const hash = choices.toString();
   history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search);
 
@@ -301,7 +313,7 @@ function draw() {
   const rows = data.charts.filter(chart => {
     const level = Number(chart[4]) || 0;
     const bpm = mainBpm(chart);
-    return on.includes(chart[3]) && level >= low && level <= high && bpm >= slowest && bpm <= fastest
+    return on.includes(chart[3]) && (anyEra || eras.includes(chart[10])) && level >= low && level <= high && bpm >= slowest && bpm <= fastest
       && of(chart)[0] >= (pattern < 0 ? 0 : least)
       && wanted.every((want, n) => !want || (want === "yes") === (chart[9]?.[n] > 0))
       && (!text || `${chart[1]} ${chart[2]}`.toLowerCase().includes(text));

@@ -92,6 +92,11 @@
   #history { margin-top: 2em; }
   #history ul { margin: 0; padding-left: 1.2em; }
   #history li { margin: .3em 0; overflow-wrap: anywhere; }
+  /* Back to top, in the corner once the page is scrolled a screen or more down. */
+  #to-top { position: fixed; z-index: 10; right: max(1em, env(safe-area-inset-right));
+    bottom: max(1em, env(safe-area-inset-bottom)); padding: .5em 1em; font: inherit; border: 1px solid #8888;
+    border-radius: 2em; background: Canvas; color: CanvasText; box-shadow: 0 .15em .6em #0005; cursor: pointer; }
+  #to-top[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -129,6 +134,7 @@
   </section>
 </main>
 <p id="missing" hidden>There is no song with this address. It may have left the song list.</p>
+<button id="to-top" type="button" title="Back to top" aria-label="Back to top" hidden>&uarr; Top</button>
 <script src="play_next.js"></script>
 <script src="viewer.js"></script>
 <script src="gimmicks.js"></script>
@@ -340,9 +346,14 @@ window.showSong = song => {
     const font = parseFloat(getComputedStyle(document.body).fontSize);
     const pace = SPACINGS[spacing] || SPACINGS.Normal;
     drawnWidth = $("viewer").clientWidth;
+    // Columns are 1.4 em an arrow, unless two don't fit across (a DOUBLE chart on a phone):
+    // then one column fills the width, its arrows up to 2.5 em. A column is panels + 3 arrows wide.
+    let size = Math.round(font * 1.4);
+    const across = drawn ? drawn.panels + 3 : 7, gap = parseFloat(getComputedStyle($("viewer")).columnGap) || 0;
+    if (2 * size * across + gap > drawnWidth) size = Math.min(Math.floor(drawnWidth / across), Math.round(font * 2.5));
     $("viewer").innerHTML = !steps ? ""
       : large ? stepMap(drawn, drawnWidth, font, pace, { ...shown, colours, side: layout })
-      : stepColumns(drawn, Math.round(font * 1.4), pace, { ...shown, colours }).join("");
+      : stepColumns(drawn, size, pace, { ...shown, colours }).join("");
     held.forEach(mark => light(mark, true));
     if (goTo >= 0) $("viewer").querySelector(`.band[data-mark="${goTo}"]`)?.scrollIntoView({ block: "center" });
   }
@@ -583,6 +594,11 @@ function densityGraph(stats, steps) {
   }
   draw();
 };
+
+// Back to top: shown once the page is a screen or more down; smooth unless motion is turned down.
+const toTop = $("to-top");
+addEventListener("scroll", () => { toTop.hidden = scrollY < innerHeight; }, { passive: true });
+toTop.onclick = () => scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 
 const id = new URLSearchParams(location.search).get("id") || "";
 if (/^[0-9a-f]{8}$/.test(id)) {

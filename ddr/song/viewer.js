@@ -188,7 +188,8 @@ function stepColumn(steps, start, end, size, spacing, show = {}) {
 // The chart as one tall map (an SVG string) width pixels wide, for text font pixels high.
 // A SINGLE chart's map takes the side half (left or right), its lanes stretched across it
 // and an arrow at most 3 em, and with show.labels each pattern shown is labelled on the
-// other half, joined by a line to a bracket beside its band. A DOUBLE chart's takes it all.
+// other half, joined by a line to a bracket beside its band. A DOUBLE chart's takes it all,
+// measure numbers on the left and BPM changes on the right, its lanes between.
 function stepMap(steps, width, font, spacing, show = {}) {
   const { chart, panels } = steps;
   const labelled = chart.feet !== undefined;
@@ -197,11 +198,13 @@ function stepMap(steps, width, font, spacing, show = {}) {
   const lane = (mapW - outer) / panels, size = Math.min(lane, 3 * font), lanes = panels * lane;
   const unit = size * spacing / UNITS, pad = Math.max(size * .6, font);
   const onLeft = !labelled || show.side !== "right";
-  const x0 = onLeft ? outer : width - mapW;  // measure numbers, then BPM changes, on the outer side
+  // Measure numbers, then BPM changes, on the outer side; a whole-width map has one each side.
+  const x0 = !labelled ? numbersW : onLeft ? outer : width - mapW;
   const end = (Math.floor(steps.last / MEASURE) + 1) * MEASURE, y = at => pad + (at - steps.first) * unit;
   const g = { x0, lane, size, y, tempoLine: [x0 - 2, x0 + lanes + 2], combo: combo => `${combo} combo`,
               numbers: onLeft ? [x0 - .35 * font, "end", .9 * font] : [x0 + lanes + .35 * font, "start", .9 * font],
-              tempo: onLeft ? [tempoW - .2 * font, "end", .8 * font] : [x0 + lanes + numbersW + .2 * font, "start", .8 * font] };
+              tempo: !labelled ? [x0 + lanes + .2 * font, "start", .8 * font]
+                : onLeft ? [tempoW - .2 * font, "end", .8 * font] : [x0 + lanes + numbersW + .2 * font, "start", .8 * font] };
   const parts = stepParts(steps, steps.first, end, g, show);
   let height = y(end) + pad;
   if (labelled && show.labels) {

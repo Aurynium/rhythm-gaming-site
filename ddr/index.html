@@ -45,7 +45,6 @@
     border-radius: .4em; box-shadow: 0 .2em .8em #0006;
   }
   .menu[hidden] { display: none; }
-  .menu.right { left: auto; right: 0; }
   .menu button { min-width: 2.6em; padding: .2em .6em; border: 1px solid #8888; border-radius: 1em;
     background: transparent; color: inherit; cursor: pointer; }
   .menu button[aria-pressed="true"] { background: Highlight; color: HighlightText; border-color: Highlight; }
@@ -234,10 +233,16 @@ function opens(button, menu) {
     if (!opening) return;
     menu.hidden = false;
     button.setAttribute("aria-expanded", "true");
-    // Open to the left when there is no room to the right.
-    menu.classList.remove("right");
-    if (menu.getBoundingClientRect().right > document.documentElement.clientWidth) menu.classList.add("right");
+    keepOnScreen(menu);
   };
+}
+// A menu opens under its button, moved left or right as far as it must to stay on the screen
+// (a phone's narrow screen would otherwise cut off one side).
+function keepOnScreen(menu, edge = 6) {
+  menu.style.left = "0px";
+  const { left, right } = menu.getBoundingClientRect(), width = document.documentElement.clientWidth;
+  const shift = Math.max(edge - left, Math.min(0, width - edge - right));
+  menu.style.left = `${shift}px`;
 }
 for (const column of filtered) {
   const picked = filters[column] = new Set();
