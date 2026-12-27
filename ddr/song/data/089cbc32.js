@@ -1,0 +1,1 @@
+showSong({"id": "089cbc32", "title": "Paranoia", "artist": "DiGiTAL WiNG feat. 花たん", "game": "DanceDanceRevolution WORLD", "era": "GOLD", "bpm": "", "length": null, "have": false, "needs": [], "history": [], "top": 30, "charts": []});

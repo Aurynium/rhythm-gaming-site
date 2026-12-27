@@ -1,0 +1,1 @@
+showSong({"id": "75575844", "title": "Starlight Dance Floor", "artist": "発熱巫女～ず", "game": "DanceDanceRevolution WORLD", "era": "GOLD", "bpm": "", "length": null, "have": false, "needs": [], "history": [], "top": 30, "charts": []});

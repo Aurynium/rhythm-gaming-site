@@ -1,0 +1,1 @@
+showSong({"id": "0aa68ce3", "title": "FIRE IN MY HEART", "artist": "Spacelectro", "game": "DanceDanceRevolution WORLD", "era": "GOLD", "bpm": "", "length": null, "have": false, "needs": [], "history": [], "top": 30, "charts": []});

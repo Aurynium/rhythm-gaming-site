@@ -1,0 +1,1 @@
+showSong({"id": "3ac7f8d0", "title": "レータイスパークEx", "artist": "ビートまりお（COOL&CREATE）", "game": "DanceDanceRevolution WORLD", "era": "GOLD", "bpm": "", "length": null, "have": false, "needs": [], "history": [], "top": 30, "charts": []});
