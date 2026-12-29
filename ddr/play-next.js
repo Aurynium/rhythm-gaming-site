@@ -1,15 +1,5 @@
 showPlayNext([
  {
-  "id": "dcbdfa7f",
-  "title": "Mind Parasite",
-  "artist": "TOMOSUKE",
-  "style": "Single",
-  "difficulty": "DIFFICULT",
-  "level": "9",
-  "added": "2026-12-17",
-  "at": "20261217-123711"
- },
- {
   "id": "bf02ca91",
   "title": "Another Phase",
   "artist": "TAG",
@@ -38,16 +28,6 @@ showPlayNext([
   "level": "10",
   "added": "2026-12-17",
   "at": "20261217-134038"
- },
- {
-  "id": "4576b268",
-  "title": "Bombay Bomb",
-  "artist": "Jena Rose",
-  "style": "Single",
-  "difficulty": "EXPERT",
-  "level": "12",
-  "added": "2026-12-17",
-  "at": "20261217-134316"
  },
  {
   "id": "d8172716",
